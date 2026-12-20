@@ -1,0 +1,12 @@
+buildscript {
+    repositories {
+        mavenCentral()
+        google()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.13.2'
+    }
+}
+
+ext.androidCompileSdk = 36
+ext.androidTargetSdk = 36

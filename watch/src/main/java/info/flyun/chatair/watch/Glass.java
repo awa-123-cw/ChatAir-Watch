@@ -1,0 +1,249 @@
+package info.flyun.chatair.watch;
+
+import android.graphics.*;
+import android.graphics.drawable.Drawable;
+import android.view.*;
+import static info.flyun.chatair.watch.WatchUi.*;
+
+/** Refract only the shared artwork. Neither credentials nor messages enter a bitmap. */
+final class Glass extends Drawable {
+    private final WatchUi ui;
+    private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+    private final RectF box=new RectF(),frame=new RectF();
+    private final Path shape=new Path();
+    private final Matrix matrix=new Matrix();
+    private final int tint;
+    private final float radius,edge;
+    private final boolean lens,primary,hot;
+    private int alpha=255;
+    private final Shader lip,coat,caustic,shine;
+    private Bitmap patch,composite;
+    private Canvas optical;
+    private final Paint image=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+    private boolean dirty=true;
+    private boolean outlined,travelling;
+    void travelling(boolean value){travelling=value;}
+    void selectedCard(){outlined=true;dirty=true;invalidateSelf();}
+    private float lastStrength;
+    private float lastX=Float.NaN,lastY,lastW,lastH,lastRadius;
+    private int lastSw,lastSh;
+    private float fingerX=.34f,fingerY=.12f,pressure;
+    private Glass neighbour;
+    private float spill,spillX,spillY;
+
+    private Glass(WatchUi ui,int tint,int radius){
+        this.ui=ui;this.tint=tint;this.radius=ui.px(radius);
+        edge=Math.max(1,ui.px(1.3f));
+        primary=tint==ACCENT;
+        hot=tint==0xffb73641;
+        lens=radius>=32||primary||tint==SELECTED||tint==TRACK;
+        if(!lens){lip=coat=caustic=shine=null;return;}
+        int[] tones=primary?new int[]{0xc7b9faff,0xaa79edfb,0xa458ddec,0xbb91f4ff}:
+                hot?new int[]{0xe6ee6965,0xead23247,0xeaae2838,0xe9e95556}:
+                tint==TRACK?new int[]{0xc2399aa7,0xbd246576,0xbf206571,0xb238949e}:
+                tint==SELECTED?new int[]{0x7744afbc,0x75123f4a,0x890a3743,0x5333899a}:
+                new int[]{0x6144616d,0x6b101e26,0x8607161f,0x5634464f};
+        coat=new LinearGradient(0,0,.09f,1,tones,new float[]{0,.26f,.76f,1},Shader.TileMode.CLAMP);
+        lip=new SweepGradient(0,0,new int[]{0x4689cee4,0xd4ddffff,0x1665b9c4,0x207ec6d6,
+                0xf2f1ffff,0x536ec7d2,0x1a69c6d4,0x4689cee4},
+                new float[]{0,.121f,.31f,.465f,.595f,.718f,.866f,1});
+        caustic=new RadialGradient(0,0,1,new int[]{0x75cbfaff,0x3582e4fc,0x0029c1e2},null,Shader.TileMode.CLAMP);
+        shine=new RadialGradient(0,0,1,0xafffffff,0x00e1ffff,Shader.TileMode.CLAMP);
+    }
+    static Drawable surface(WatchUi ui,int tint,int radius){
+        return tint==0?ui.bg(0,radius):new Glass(ui,tint,radius);
+    }
+    boolean hasLens(){return lens;}
+    // A new return target has already been laid out at pre-draw, but Drawable bounds
+    // can still be empty until View.drawBackground runs. Measure the actual silhouette.
+    float corner(int width,int height){return Math.min(radius,.5f*Math.min(width,height));}
+    float corner(){return corner(getBounds().width(),getBounds().height());}
+    void contact(View b,float x,float y,float force,boolean done){
+        pressure=force;fingerX=x;fingerY=y;
+        lastX=Float.NaN;
+        reflect(b);
+        if(done)neighbour=null;
+        invalidateSelf();
+    }
+    // Nearby controls catch the same moving light. Only the adjacent lens participates.
+    void findNeighbour(View b){
+        neighbour=null;
+        if(!(b.getParent() instanceof android.widget.LinearLayout))return;
+        android.widget.LinearLayout row=(android.widget.LinearLayout)b.getParent();
+        if(row.getOrientation()!=android.widget.LinearLayout.HORIZONTAL)return;
+        for(int i=0;i<row.getChildCount();i++){
+            View v=row.getChildAt(i);
+            if(v==b || !(v.getBackground() instanceof Glass))continue;
+            Glass candidate=(Glass)v.getBackground();
+            if(candidate.lens && Math.min(Math.abs(v.getLeft()-b.getRight()),Math.abs(v.getRight()-b.getLeft()))<ui.px(40)){
+                neighbour=candidate;
+                return;
+            }
+        }
+    }
+    private void reflect(View b){
+        if(neighbour==null)return;
+        if(!(neighbour.getCallback() instanceof View)){neighbour=null;return;}
+        View v=(View)neighbour.getCallback();
+        float dx=b.getX()+fingerX*b.getWidth()-v.getX();
+        float d=Math.max(0,Math.max(-dx,dx-v.getWidth()));
+        neighbour.spill=pressure*Math.max(0,1-d/ui.px(192));
+        neighbour.spillX=Math.min(v.getWidth()+ui.px(12),Math.max(-ui.px(12),dx));
+        neighbour.spillY=fingerY*v.getHeight();
+        neighbour.dirty=true;neighbour.invalidateSelf();
+    }
+
+    @Override protected void onBoundsChange(Rect r){
+        patch=null;composite=null;optical=null;lastX=Float.NaN;
+    }
+
+    @Override public void draw(Canvas c){
+        int w=getBounds().width(),h=getBounds().height();
+        if(w<=0 || h<=0)return;
+        frame.set(0,0,w,h);
+        if(!lens || ui.reduced || !(getCallback() instanceof View)){
+            flat(c,w,h,corner());return;
+        }
+        View node=(View)getCallback();
+        View button=node;
+        if(travelling)return;
+        while(!(node instanceof PageMotion.Screen)){
+            ViewParent parent=node.getParent();
+            if(!(parent instanceof View)){flat(c,w,h,corner());return;}
+            // Entrance transforms belong to the whole page or call bar. Sample the
+            // resting artwork in their space so the last animation frame and the
+            // next normal draw agree. A finger transform belongs to the lens itself.
+            if(node==button && !node.getMatrix().isIdentity())node.getMatrix().mapRect(frame);
+            frame.offset(node.getLeft()-((View)parent).getScrollX(),node.getTop()-((View)parent).getScrollY());
+            node=(View)parent;
+        }
+        PageMotion.Screen screen=(PageMotion.Screen)node;
+        if(screen.getWidth()<1 || screen.getHeight()<1)return;
+        if(screen.primeUpperLenses && patch==null && frame.centerY()>Math.min(screen.getHeight()*.5f,ui.px(255))){
+            button.postInvalidateOnAnimation();
+            return;
+        }
+        render(c,w,h,corner(),screen.getWidth(),screen.getHeight(),screen.strength);
+    }
+    private void flat(Canvas c,int w,int h,float r){
+        paint.setStyle(Paint.Style.FILL);paint.setShader(null);paint.setColor(tint);paint.setAlpha(alpha);
+        c.drawRoundRect(0,0,w,h,r,r,paint);
+        if(pressure>0){
+            paint.setColor(0xffaffaff);paint.setAlpha((int)(pressure*alpha*.17f));
+            c.drawRoundRect(0,0,w,h,r,r,paint);
+        }
+        if(outlined)border(c,w,h,r);
+    }
+    private void border(Canvas c,float w,float h,float r){
+        float inset=ui.px(2)*.5f;
+        paint.setShader(null);paint.setColor(OUTLINE);paint.setAlpha(alpha);
+        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(2*inset);
+        float corner=Math.max(0,r-inset);
+        c.drawRoundRect(inset,inset,w-inset,h-inset,corner,corner,paint);
+    }
+    /** Reuse the source's painter and patch for the moving silhouette. No bitmap of the page. */
+    void flight(Canvas c,Rect bounds,float r,int sw,int sh,float strength,float opacity){
+        if(opacity<=0 || bounds.isEmpty())return;
+        int saved=c.save();
+        c.translate(bounds.left,bounds.top);
+        int w=bounds.width(),h=bounds.height();
+
+        frame.set(bounds);
+        View owner=getCallback() instanceof View?(View)getCallback():null;
+        if(lens && !ui.reduced && opacity==1 && owner!=null && w==owner.getWidth() && h==owner.getHeight()){
+            // Both endpoints use exactly the resting sampling grid, even before first draw.
+            render(c,w,h,r,sw,sh,strength);
+        }else if(lens && !ui.reduced){
+            // Composite only the travelling lens. A fullscreen software layer used to
+            // clear and upload an entire phone display even after the lens had faded.
+            GlassField.Surface s=ui.light.travel;
+            ui.light.sample(s.patch,frame.left,frame.top,w,h,sw,sh,r,pressure,fingerX,fingerY);
+            local.set(0,0,w,h);
+            if(!c.isHardwareAccelerated()){
+                if(opacity<1)c.saveLayerAlpha(0,0,w,h,Math.round(255*opacity));
+                finishLens(c,w,h,r,strength,s.patch);
+                c.restoreToCount(saved);
+                return;
+            }
+            s.begin(w,h);
+            finishLens(s.canvas,w,h,r,strength,s.patch);
+            s.canvas.restore();
+            image.setAlpha(Math.round(255*opacity));
+            // Keep a single texture sampler for contact, expansion and the fade.
+            c.clipRect(local);
+            c.scale(w/(float)s.crop.width(),h/(float)s.crop.height());
+            c.drawBitmap(s.pixels,0,0,image);
+            image.setAlpha(255);
+        }else {
+            int original=alpha;alpha=Math.round(original*opacity);
+            flat(c,w,h,r);alpha=original;
+        }
+        c.restoreToCount(saved);
+    }
+    private void render(Canvas target,float w,float h,float r,int sw,int sh,float strength){
+        if(patch==null){
+            // The source field is fixed resolution. On a tall phone, keep 1.5x
+            // oversampling of its texels without oversampling the panel's pixels.
+            int cols=Math.min(GlassOptics.MAX_W,Math.max(4,Math.round(w*Math.min(.78f,1.5f*GlassOptics.W/sw))));
+            int rows=Math.min(GlassOptics.MAX_H,Math.max(4,Math.round(h*Math.min(.78f,1.5f*GlassOptics.H/sh))));
+            patch=Bitmap.createBitmap(cols,rows,Bitmap.Config.ARGB_8888);
+            patch.setDensity(Bitmap.DENSITY_NONE);
+            composite=Bitmap.createBitmap(Math.min(360,(int)w),Math.min(156,(int)h),Bitmap.Config.ARGB_8888);
+            composite.setDensity(Bitmap.DENSITY_NONE);optical=new Canvas(composite);
+        }
+        if(frame.left!=lastX || frame.top!=lastY || frame.width()!=lastW || frame.height()!=lastH ||
+                sw!=lastSw || sh!=lastSh || lastRadius!=r){
+            ui.light.sample(patch,frame.left,frame.top,frame.width(),frame.height(),sw,sh,r,pressure,fingerX,fingerY);
+            dirty=true;
+            lastX=frame.left;lastY=frame.top;lastW=frame.width();lastH=frame.height();lastSw=sw;lastSh=sh;lastRadius=r;
+        }
+        // Keep shader compilation and non-rectangular clipping off the render thread.
+        // Opacity alone never re-rasterizes a lens or its decoration.
+        local.set(0,0,w,h);
+        if(dirty || strength!=lastStrength){
+            dirty=false;lastStrength=strength;
+            composite.eraseColor(Color.TRANSPARENT);
+            optical.save();optical.scale(composite.getWidth()/w,composite.getHeight()/h);
+            finishLens(optical,w,h,r,strength,patch);
+            optical.restore();
+        }
+        target.drawBitmap(composite,null,local,image);
+    }
+    private void finishLens(Canvas c,float w,float h,float r,float strength,Bitmap sample){
+        float inset=edge*.63f;
+        box.set(inset,inset,w-inset,h-inset);
+        shape.rewind();shape.addRoundRect(box,r,r,Path.Direction.CW);
+        int saved=c.save();c.clipPath(shape);
+        paint.setShader(null);paint.setStyle(Paint.Style.FILL);
+        paint.setAlpha((int)(alpha*(.49f+.51f*strength)));
+        c.drawBitmap(sample,null,local,paint);
+        matrix.setScale(w,h);coat.setLocalMatrix(matrix);
+        paint.setShader(coat);paint.setAlpha(alpha);c.drawRect(box,paint);
+        float x=w*(.23f+(fingerX-.23f)*pressure),y=h*(-.52f+(fingerY+.52f)*pressure);
+        float size=Math.min(w,h)*.87f;
+        matrix.setScale(1.58f*size,size);matrix.postTranslate(x,y);shine.setLocalMatrix(matrix);
+        paint.setShader(shine);paint.setAlpha((int)((.43f+pressure*(primary?.21f:-.08f))*alpha));
+        c.drawRect(box,paint);
+        if(spill>0){
+            matrix.setScale(size,1.4f*size);matrix.postTranslate(spillX,spillY);shine.setLocalMatrix(matrix);
+            paint.setAlpha((int)(alpha*spill*.37f));c.drawRect(box,paint);
+        }
+        matrix.setScale(1.08f*h,.39f*h);matrix.postTranslate(w*.79f-(x-.23f*w)*.49f,h*(1.28f-.12f*pressure));
+        caustic.setLocalMatrix(matrix);
+        paint.setShader(caustic);paint.setAlpha(alpha);c.drawRect(box,paint);
+        paint.setShader(null);paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(edge*7f);paint.setColor(0xff01161d);paint.setAlpha((int)(alpha*(primary?.08f:.13f)));
+        c.drawRoundRect(box,r,r,paint);
+        paint.setStrokeWidth(edge*2.7f);paint.setColor(0xffc6fdff);paint.setAlpha((int)(alpha*.14f));
+        c.drawRoundRect(box,r,r,paint);c.restoreToCount(saved);
+        matrix.setRotate(pressure*(fingerX-.5f)*54);matrix.postTranslate(w/2,h/2);lip.setLocalMatrix(matrix);
+        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(edge);paint.setShader(lip);
+        paint.setAlpha(alpha);c.drawRoundRect(box,r,r,paint);
+        if(outlined)border(c,w,h,r);
+    }
+    private final RectF local=new RectF();
+    @Override public void getOutline(Outline o){o.setRoundRect(getBounds(),Math.round(corner()));}
+    @Override public void setAlpha(int value){alpha=value;dirty=true;invalidateSelf();}
+    @Override public void setColorFilter(ColorFilter filter){image.setColorFilter(filter);paint.setColorFilter(filter);dirty=true;invalidateSelf();}
+    @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+}

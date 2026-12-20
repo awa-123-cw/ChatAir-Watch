@@ -1,0 +1,6 @@
+/gradlew text eol=lf
+*.md text eol=lf
+*.jar binary
+*.png binary
+*.webp binary
+*.woff2 binary

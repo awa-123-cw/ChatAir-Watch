@@ -1,0 +1,13 @@
+KaTeX 0.19.1 with the mhchem extension
+https://registry.npmjs.org/katex/-/katex-0.19.1.tgz
+SHA-512 (base64)
+jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA==
+
+Included from the npm distribution
+  dist/katex.min.js
+  dist/contrib/mhchem.min.js
+  dist/katex.min.css (removed references to legacy TTF and WOFF fonts)
+  dist/fonts/*.woff2
+
+See LICENSE.katex.txt for the KaTeX MIT license and NOTICE.mhchem.txt
+and LICENSE.apache-2.0.txt for the mhchem extension's upstream notices.

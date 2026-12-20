@@ -1,0 +1,2 @@
+rootProject.name = 'ChatAir-Watch'
+include ':watch'

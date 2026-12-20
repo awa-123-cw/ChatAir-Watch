@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">ChatAir Watch</string>
+    <string name="formula_pending">正在排版公式…</string>
+    <string name="rotary_probe">旋转轴 · %1$d</string>
+    <string name="wheel_probe">滚轮轴 · %1$d</string>
+    <string name="button_probe">按键 %1$d · %2$d</string>
+    <string name="session_position">%1$d / %2$d</string>
+    <string name="session_description">%1$s · %2$d 轮</string>
+    <string name="pinned_description">置顶 · %1$s · %2$d 轮</string>
+    <string name="moss_setup">配置 MOSS 后即可通话</string>
+    <string name="moss_title">MOSS Live 1.1</string>
+    <string name="moss_voice_setup">配置后可同步账号音色</string>
+    <string name="image_resolution">%1$s  ·  MAX</string>
+    <string name="selected_model">已选 %1$s</string>
+    <string name="model_count">找到 %1$d 个模型 · 点选后保存</string>
+    <string name="model_failure">%1$s，可手填模型。</string>
+    <style name="WatchTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#77E7F3</item>
+        <item name="android:colorControlHighlight">#4677E7F3</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

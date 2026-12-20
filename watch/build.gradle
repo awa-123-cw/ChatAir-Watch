@@ -1,0 +1,41 @@
+apply plugin: 'com.android.application'
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+android {
+    namespace 'info.flyun.chatair.watch'
+    compileSdk rootProject.ext.androidCompileSdk
+    defaultConfig {
+        applicationId 'info.flyun.chatair.watch'
+        minSdk 23
+        targetSdk rootProject.ext.androidTargetSdk
+        versionCode 13
+        versionName '1.11.0-dev'
+        testInstrumentationRunner 'info.flyun.chatair.watch.CrownDeviceTest'
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        preview {
+            initWith release
+            signingConfig signingConfigs.debug
+            debuggable false
+        }
+    }
+}
+dependencies {
+    implementation 'com.squareup.okhttp3:okhttp:3.14.9'
+    implementation 'com.google.code.gson:gson:2.13.2'
+    testImplementation 'junit:junit:4.13.2'
+}

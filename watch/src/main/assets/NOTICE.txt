@@ -1,0 +1,12 @@
+ChatAir Watch
+https://github.com/flyun/chatAir
+Based on ChatAir, distributed under GNU GPL v3. Source and license accompany this preview.
+OkHttp 3.14.9 and Okio 1.17.2
+Copyright Square, Inc.
+Gson 2.13.2
+Copyright Google Inc.
+These libraries are distributed under the Apache License, Version 2.0, reproduced below.
+
+Glass optics adapted from Qyin24 / qyin-liquid-glass, GlassStudio 2.0
+https://github.com/Qyin24/qyin-liquid-glass
+Copyright (c) 2026 Qyin24. MIT license in Qyin24-MIT.txt.

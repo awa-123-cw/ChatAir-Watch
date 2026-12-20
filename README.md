@@ -1,0 +1,63 @@
+# ChatAir Watch
+
+面向 OPPO Watch 3 Pro 的独立 Android AI 助手。轻点首页波形就能开始语音对话，也可以用表冠翻看历史，边读边打字追问。无需安装手机端 ChatAir。
+
+**开发预览版 1.11.0-dev** · [使用与测试手册](README_CN.md) · [从源码构建](#从源码构建)
+
+在「我的音色」里刷新或搜索当前 MOSS 账号的音色。如果列表里找不到已添加的音色，点「＋ ID」手动添加。通话时点扬声器，可以分别调节助手播报和系统媒体音量。
+
+![模拟器演示，左侧是账号音色测试列表，右侧是外放增强和系统媒体音量](docs/images/voices-and-volume.png)
+
+## 先在手表上试试
+
+1. **安装预览版。** 需要 Android 6.0（API 23）或更高版本，系统需允许安装第三方 APK。可通过设备支持的安装方式侧载，或开启并授权 ADB 调试后执行下方命令。
+2. **先试离线功能。** 打开「设置 → 表冠设置 → 表冠测试」检查旋转事件。在「工具箱 → 公式样例」查看公式和化学反应式。通话光球可在「设置 → 通话动效」中离线预览。
+3. **接入自己的服务。** 在「设置 → 服务与模型」填写地址和密钥，点「检测可用模型」后选择聊天模型。听写、通话和生图在「设置 → 语音与生图」中分别配置，按需开通即可。
+
+在下载 APK 的目录执行，将 `SERIAL` 换成第一条命令列出的设备序列号。
+
+```sh
+adb devices
+adb -s SERIAL install -r ChatAir-Watch-1.11.0-dev.apk
+```
+
+本次预览包的 SHA-256 为 `9809f149b3bef3defdbf56ae944c2d85b51c9796a29035a666594f7cfef49f0c`。预览包使用 Android 调试证书签名，应用调试已关闭。自行编译的 APK 可能使用不同签名，无法直接覆盖安装。卸载会清除手表上的会话和配置。
+
+## 戴在手腕上怎么用
+
+| 想做什么 | 操作 |
+| --- | --- |
+| 和助手说话 | 点首页波形进入 MOSS Live。点光球可打断回答，转表冠回看字幕。打开扬声器面板后，表冠改为调音量。 |
+| 选择通话音色 | 在「设置 → 语音与生图 → 通话音色」打开「我的音色」，按名称或 ID 搜索。也能按 ID 手动添加或切到「预设音色」。通话时点底部波形键可以换声，实际可用性由 MOSS 账号及服务决定。 |
+| 继续一段对话 | 在「会话」中打开历史，输入栏留在底部。用系统键盘或听写追问，向上翻阅时新回复会暂停自动跟随。 |
+| 切换角色或场景 | 每段会话可单独设置角色与提示词。长按会话卡片可置顶、改名或删除，在切换页转表冠选择另一段会话。 |
+| 阅读公式 | 数学、物理和化学工具提供常用符号。KaTeX 和 mhchem 在设备上排版，超宽公式可以横向滑动。没有 WebView 时显示简化文本。 |
+| 生成并查看图片 | 在「工具箱 → AI 生图」选择比例和尺寸。点开图片后用双指或表冠缩放，拖动查看细节。应用只保留最近一张原图。 |
+
+![流光、潮汐、星尘和光环四种通话光球](docs/images/orb-styles.png)
+
+通话中点扬声器，上排调助手播报，下排调系统媒体音量。表冠控制高亮的一排。内置扬声器支持 7 至 10 档增强，耳机和未知路由最多按原音播放。如需原有通话声道，在「设置 → 语音与生图 → 播放声道」切换。
+
+## 隐私与兼容性
+
+应用不附带服务密钥。密钥通过 Android Keystore 加密保存在本机，文字会话使用本机应用私有存储。联网功能会将相应的消息、音频或绘图提示发送给你配置的服务商，费用和数据留存规则由服务商决定。实时通话字幕在挂断后不会写入文字会话。
+
+本版通过 114 项单元测试，并在 **Android 11 模拟器（378 × 496）** 上通过账号音色和通话音量等 8 组回归测试。尚未在实体 OPPO Watch 3 Pro 上验证表冠事件、外放响度、蓝牙切换、温升和续航。侧载、系统输入法和 WebView 可用性取决于固件。
+
+## 从源码构建
+
+准备 JDK 21、Android SDK Platform 36 和 Build Tools 35.0.0，设置 `JAVA_HOME` 和 `ANDROID_HOME`。工程包含 Gradle Wrapper 和手表模块，首次构建需要联网下载依赖。
+
+```sh
+git clone https://github.com/awa-123-cw/ChatAir-Watch.git
+cd ChatAir-Watch
+./gradlew :watch:assemblePreview :watch:testDebugUnitTest :watch:lintDebug
+```
+
+Windows PowerShell 下将 `./gradlew` 换为 `.\gradlew.bat`。安装包输出到 `watch/build/outputs/apk/preview/watch-preview.apk`。模拟接口和设备回归步骤见[测试手册](README_CN.md#设备回归测试)。
+
+## 来源与许可
+
+本项目基于 [flyun/chatAir 的 chatair 分支](https://github.com/flyun/chatAir/tree/8f192a4de4a9c0ece6cf1b0e171ddf78956610db)，将手表应用整理为可独立构建的工程。项目按 [GNU GPL v3](LICENSE) 发布。
+
+玻璃折射实现参考 [Qyin24/qyin-liquid-glass](https://github.com/Qyin24/qyin-liquid-glass)，保留 [MIT 许可](watch/src/main/assets/Qyin24-MIT.txt)。其他依赖和资源说明见 [NOTICE](watch/src/main/assets/NOTICE.txt) 与 [KaTeX、mhchem 及字体许可](watch/src/main/assets/math/THIRD_PARTY.txt)。
