@@ -55,7 +55,7 @@ public final class CrownDeviceTest extends Instrumentation {
             if ("corners".equals(flow) || "lens".equals(flow) || "orbitFrames".equals(flow) || "gallery".equals(flow) || "captions".equals(flow)
                     || "looks".equals(flow) || "burst".equals(flow) || "voiceSync".equals(flow) || "voices".equals(flow) || "features".equals(flow) || "live".equals(flow) ||"liveDemo".equals(flow)||"loudness".equals(flow)||"volume".equals(flow)||"barge".equals(flow)
                     || "yes".equals(flow) || "history".equals(flow) || "editor".equals(flow)
-                    || "sessions".equals(flow) || "examples".equals(flow) || "motion".equals(flow)
+                    || "sessions".equals(flow) || "sessionModel".equals(flow) || "examples".equals(flow) || "motion".equals(flow)
                     || "wave".equals(flow) || "reasoning".equals(flow) || "demo".equals(flow)) {
                 new WatchFlowTest(this, results).run(flow);
                 code = Activity.RESULT_OK;

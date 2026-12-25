@@ -91,7 +91,107 @@ final class ChatHistoryTest {
                 h.clear();
                 check(h.count()==0 && h.context("b").isEmpty(),"clear cascade");
             }
+            sessionOptions(context, results);
             results.putString("stream","\nPASS conversation database "+results);
+        } finally {
+            prefs.edit().clear().apply();
+            context.deleteDatabase(file);
+        }
+    }
+
+    /** Version migrations, per-thread model overrides and reversible context boundaries. */
+    static void sessionOptions(Context context, Bundle results) throws Exception {
+        String file = "qa-options-" + UUID.randomUUID();
+        SharedPreferences prefs = context.getSharedPreferences("qa-options", Context.MODE_PRIVATE);
+        prefs.edit().clear().apply();
+        try {
+            try (android.database.sqlite.SQLiteDatabase oldDb =
+                         context.openOrCreateDatabase(file, Context.MODE_PRIVATE, null)) {
+                oldDb.execSQL("CREATE TABLE chats(thread TEXT PRIMARY KEY NOT NULL,title TEXT NOT NULL,mode TEXT NOT NULL,pinned INTEGER NOT NULL DEFAULT 0,last_id INTEGER NOT NULL DEFAULT 0,turns INTEGER NOT NULL DEFAULT 0,partial INTEGER NOT NULL DEFAULT 0)");
+                oldDb.execSQL("CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT,thread TEXT NOT NULL REFERENCES chats(thread) ON DELETE CASCADE,mode TEXT NOT NULL,question TEXT NOT NULL,body TEXT NOT NULL,partial INTEGER NOT NULL,speaker TEXT NOT NULL DEFAULT 'ChatAir')");
+                oldDb.execSQL("CREATE TABLE migrations(name TEXT PRIMARY KEY)");
+                oldDb.execSQL("INSERT INTO chats(thread,title,mode,pinned,last_id,turns,partial) VALUES('a','旧会话','数学',0,2,2,0)");
+                oldDb.execSQL("INSERT INTO messages(id,thread,mode,question,body,partial) VALUES(1,'a','数学','Q1','A1',0)");
+                oldDb.execSQL("INSERT INTO messages(id,thread,mode,question,body,partial) VALUES(2,'a','数学','Q2','A2',0)");
+                oldDb.setVersion(2);
+            }
+            ThreadModel deep = ThreadModel.of("deepseek", "deepseek-v4.1-flash");
+            try (ChatHistory h = new ChatHistory(context, prefs, file)) {
+                ChatHistory.Chat migrated = h.chat("a");
+                check(migrated != null && migrated.modelProvider.isEmpty() && migrated.modelName.isEmpty()
+                        && migrated.contextStart == 0 && migrated.contextUndo == -1,
+                        "version 2 to 4 defaults");
+                check(h.messages("a", 0, 10).size() == 2, "version 2 history preserved");
+                check(h.context("a", 6).equals(Arrays.asList("Q1","A1","Q2","A2")), "version 2 context preserved");
+
+                h.setModel("a", deep);
+                Turn other = new Turn("物理", "Qb", "b");
+                other.body = "Ab";
+                h.save(other);
+                check("deepseek".equals(h.chat("a").modelProvider)
+                        && "deepseek-v4.1-flash".equals(h.chat("a").modelName), "thread model saved");
+                check(h.chat("b").modelProvider.isEmpty() && h.chat("b").modelName.isEmpty(),
+                        "new thread inherited global model");
+                h.setModel("b", ThreadModel.of("claude", "claude-haiku-5-5"));
+                check("deepseek".equals(h.chat("a").modelProvider)
+                        && "claude".equals(h.chat("b").modelProvider), "thread models isolated");
+                h.setModel("b", ThreadModel.GLOBAL);
+                check("deepseek".equals(h.chat("a").modelProvider)
+                        && h.chat("b").modelProvider.isEmpty(), "clearing one thread preserved another");
+
+                long boundary = h.resetContext("a");
+                check(boundary == 2 && h.chat("a").contextStart == 2, "reset boundary recorded");
+                check(h.chat("a").turns == 2, "reset kept turn count");
+                check(h.messages("a", 0, 10).size() == 2, "history still visible after reset");
+                check(h.context("a", 6).isEmpty(), "reset context empty");
+                check(h.context("b", 6).equals(Arrays.asList("Qb","Ab")), "reset isolated to current thread");
+                check(h.chat("a").contextUndo == 0, "reset records previous context boundary");
+                check(h.undoResetContext("a") == 0, "undo restores previous context boundary");
+                check(h.chat("a").contextUndo == -1, "undo action is consumed");
+                check(h.context("a", 6).equals(Arrays.asList("Q1","A1","Q2","A2")),
+                        "undo restores prior history");
+                check(h.undoResetContext("a") == -1, "undo without a reset is a no-op");
+                h.resetContext("a");
+
+                Turn q3 = new Turn("数学", "Q3", "a");
+                q3.body = "A3";
+                h.save(q3);
+                check(h.context("a", 6).equals(Arrays.asList("Q3","A3")), "post-reset context only new turn");
+                Turn q4 = new Turn("数学", "Q4", "a");
+                q4.body = "A4";
+                h.save(q4);
+                check(h.messages("a", 0, 10).size() == 4, "full history retained");
+                check(h.context("a", 6).equals(Arrays.asList("Q3","A3","Q4","A4")), "post-reset context grows");
+                Turn fresh = new Turn("翻译", "Qc", "c");
+                fresh.body = "Ac";
+                h.save(fresh);
+                check(h.chat("c").contextStart == 0
+                        && h.context("c", 6).equals(Arrays.asList("Qc","Ac")), "new conversation empty boundary");
+
+                h.resetContext("a");
+                check(h.context("a", 6).isEmpty(), "second reset applies again");
+                check(h.undoResetContext("a") == 2, "second reset undo returns to its previous boundary");
+                check(h.context("a", 6).equals(Arrays.asList("Q3","A3","Q4","A4")),
+                        "second reset undo keeps post-first-reset conversation");
+                h.resetContext("a");
+                Turn q5 = new Turn("数学", "Q5", "a");
+                q5.body = "A5";
+                h.save(q5);
+            }
+            try (ChatHistory h = new ChatHistory(context, prefs, file)) {
+                check("deepseek".equals(h.chat("a").modelProvider)
+                        && "deepseek-v4.1-flash".equals(h.chat("a").modelName), "model persisted after restart");
+                check(h.chat("a").contextStart > 0 && h.chat("a").contextUndo == 2,
+                        "context boundary and undo persisted after restart");
+                check(h.messages("a", 0, 20).size() == 5, "restart kept all messages");
+                check(h.context("a", 6).equals(Arrays.asList("Q5","A5")), "restart context respects boundary");
+                check(h.context("b", 6).equals(Arrays.asList("Qb","Ab")), "restart reset isolation");
+                check(h.chat("b").modelProvider.isEmpty(), "restart global fallback");
+            }
+            results.putBoolean("sessionMigration", true);
+            results.putBoolean("threadModelIsolation", true);
+            results.putBoolean("contextReset", true);
+            results.putBoolean("contextResetPersisted", true);
         } finally {
             prefs.edit().clear().apply();
             context.deleteDatabase(file);

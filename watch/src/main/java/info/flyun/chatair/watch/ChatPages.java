@@ -14,6 +14,7 @@ import android.widget.TextView;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongConsumer;
 
 import static info.flyun.chatair.watch.WatchUi.*;
 import static info.flyun.chatair.watch.ChatHistory.*;
@@ -73,16 +74,42 @@ final class ChatPages {
         });
     }
 
-    void save(Turn turn){
+    void save(Turn turn){save(turn,null);}
+    void save(Turn turn,Runnable done){
         listOrigin=null;
         marks.remove(turn.thread);
         selected=turn.thread;
         IO.execute(()->{
-            try{store().save(turn);}
+            try{
+                store().save(turn);
+                if(done!=null)ui.main.post(()->{if(!ui.isDestroyed())done.run();});
+            }
             catch(RuntimeException error){
-                ui.main.post(()->{if(!ui.isDestroyed())ui.notice("回答未能保存，请检查存储空间。");});
+                ui.main.post(()->{if(!ui.isDestroyed()){
+                    ui.notice("回答未能保存，请检查存储空间。");
+                    if(done!=null)done.run();
+                }});
             }
         });
+    }
+
+    void replace(Turn turn){
+        IO.execute(()->{
+            try{store().replace(turn);}
+            catch(RuntimeException error){ui.main.post(()->{if(!ui.isDestroyed())ui.notice("重新回答未能保存。");});}
+        });
+    }
+
+    void resetContext(String thread,LongConsumer done){
+        if(saving)return;
+        long[] boundary={0};
+        change(()->boundary[0]=store().resetContext(thread),()->done.accept(boundary[0]));
+    }
+
+    void undoResetContext(String thread,LongConsumer done){
+        if(saving)return;
+        long[] boundary={-1};
+        change(()->boundary[0]=store().undoResetContext(thread),()->done.accept(boundary[0]));
     }
 
     private void change(Runnable action, Runnable done){
@@ -166,10 +193,23 @@ final class ChatPages {
             boolean current=chat.thread.equals(focus);
             LinearLayout info=ui.col();
             info.setGravity(Gravity.CENTER_VERTICAL);
+            ThreadModel choice=ThreadModel.of(chat.modelProvider,chat.modelName);
             TextView name=ui.label(chat.title,25,INK,true);
             name.setSingleLine();
             name.setEllipsize(TextUtils.TruncateAt.END);
-            info.addView(name,ui.box(MATCH,40));
+            TextView modelTag=ui.label(choice.inherited()
+                            ?ThreadModel.tagModel(ui.db.model(ui.db.provider()))
+                            :ThreadModel.tagModel(choice.model),
+                    18,choice.inherited()?MUTED:ACCENT,false);
+            modelTag.setSingleLine();
+            modelTag.setMaxWidth(ui.px(118));
+            modelTag.setEllipsize(TextUtils.TruncateAt.END);
+            modelTag.setContentDescription("本会话模型 "+choice.label(ui.db.provider(),ui.db.model(ui.db.provider())));
+            LinearLayout titleRow=ui.row();
+            titleRow.addView(name,ui.weight(40));
+            ui.gap(titleRow,6);
+            titleRow.addView(modelTag);
+            info.addView(titleRow,ui.box(MATCH,40));
             info.addView(new android.widget.Space(ui),ui.box(1,5));
             LinearLayout meta=ui.row();
             if(chat.pinned){
@@ -245,7 +285,8 @@ final class ChatPages {
             ui.motion.slide(offset>lastOffset?-1:1);
         }
         lastOffset=offset;
-        ui.room.show(thread,chat.mode,chat.title,data.turns,chat.turns,offset,y,this::list,false);
+        ui.room.show(thread,chat.mode,chat.title,data.turns,chat.turns,offset,y,this::list,false,
+                ThreadModel.of(chat.modelProvider,chat.modelName),chat.contextStart,chat.contextUndo);
     }
 
     void earlier(String thread,int offset){ read(thread,offset,0); }
@@ -255,6 +296,15 @@ final class ChatPages {
             render(data,0,-1);
             ui.room.editor.setText(draft);
             ui.room.send();
+        });
+    }
+    void setModel(String thread,ThreadModel model,Runnable done){
+        if(ui.room.generating()){ui.notice("回答结束后可切换模型");return;}
+        if(saving){ui.notice("正在保存，请稍候");return;}
+        change(()->store().setModel(thread,model),()->{
+            selected=thread;
+            listOrigin=null;
+            done.run();
         });
     }
     void more(String thread,int offset){
@@ -270,23 +320,26 @@ final class ChatPages {
     void mark(String thread,int offset){remember(thread,offset);}
 
     private void manage(Chat chat,Runnable up){
-        ui.page("manage/"+chat.thread,"管理会话","more",MUTED,up);
+        ui.motion.slide(1);
+        ui.page("manage/"+chat.thread,"管理会话","more",MUTED,()->{ui.motion.slide(-1);up.run();});
         TextView name=ui.para(chat.title,25,INK);
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         ui.para(chat.mode+" · "+chat.turns+" 轮",21,SOFT);
-        ui.space(17);
-        ui.full("角色与提示词","role",ACCENT,PANEL,()->{
+        ThreadModel model=ThreadModel.of(chat.modelProvider,chat.modelName);
+        ui.item("角色与提示词",null,ACCENT,()->{
             String scope=Profiles.thread(chat.thread);
             ui.profiles.choose(scope,ui.profiles.selected(scope),up,id->{
                 ui.profiles.assign(scope,id);up.run();
             });
         });
-        ui.full("重命名","edit",SOFT,PANEL,()->rename(chat,up));
-        ui.full(chat.pinned?"取消置顶":"置顶","pin",ACCENT,PANEL,
+        ui.item("本会话模型",model.label(ui.db.provider(),ui.db.model(ui.db.provider())),
+                model.inherited()?SOFT:ACCENT,()->ui.room.modelsFromManage(()->more(chat.thread,lastOffset)));
+        ui.item("重命名",null,SOFT,()->rename(chat,up));
+        ui.item(chat.pinned?"取消置顶":"置顶",null,ACCENT,
                 ()->change(()->store().pin(chat.thread,!chat.pinned),()->{selected=chat.thread;listOrigin=null;up.run();}));
-        ui.full("新问题","plus",SOFT,PANEL,ui::startChat);
-        ui.full("删除会话","trash",ROSE,PANEL,()->confirmDelete(chat,()->manage(chat,up)));
+        ui.item("新问题",null,SOFT,ui::startChat);
+        ui.item("删除会话",null,ROSE,()->confirmDelete(chat,()->manage(chat,up)));
     }
 
     private void rename(Chat chat,Runnable up){

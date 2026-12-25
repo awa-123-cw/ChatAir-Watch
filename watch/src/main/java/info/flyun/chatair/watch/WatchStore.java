@@ -16,6 +16,10 @@ import okhttp3.HttpUrl;
 final class WatchStore {
     static final String[] PROVIDERS = {"openai","deepseek","gemini","claude"};
     static final String[] TITLES = {"OpenAI / 兼容接口","DeepSeek","Gemini","Claude"};
+    static String title(String provider){
+        for(int i=0;i<PROVIDERS.length;i++)if(PROVIDERS[i].equals(provider))return TITLES[i];
+        return provider==null?"":provider;
+    }
     private static final String ALIAS="chatair.watch.api.1";
     final SharedPreferences prefs;
     final ChatHistory chats;
@@ -26,7 +30,11 @@ final class WatchStore {
 
     static final class Turn {
         final String mode, question, thread;
+        long id;
         String body="",speaker="ChatAir";
+        String parentThread;
+        // Per-thread model override first persisted with the conversation row.
+        String modelProvider="",modelModel="";
         // Only the open answer may refer to this. ChatHistory explicitly persists question and body.
         transient String thought="";
         transient boolean thoughtExpanded;

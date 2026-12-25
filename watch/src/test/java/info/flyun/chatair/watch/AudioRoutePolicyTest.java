@@ -1,0 +1,79 @@
+package info.flyun.chatair.watch;
+
+import org.junit.Test;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.ArrayList;
+import static org.junit.Assert.*;
+
+public final class AudioRoutePolicyTest {
+    @Test public void communicationRoutePrefersHeadsetMicrophoneAndHonorsAvailableDevice() {
+        LiveAudioPolicy.RouteDevice speaker = device(LiveAudioPolicy.Type.BUILTIN_SPEAKER, "");
+        LiveAudioPolicy.RouteDevice wired = device(LiveAudioPolicy.Type.WIRED_HEADSET, "wired-1");
+        LiveAudioPolicy.RouteDevice bluetooth = device(LiveAudioPolicy.Type.BLUETOOTH_SCO, "bt-1");
+        assertSame(bluetooth, LiveAudioPolicy.chooseOutput(Arrays.asList(speaker, wired, bluetooth), true));
+        assertSame(wired, LiveAudioPolicy.chooseOutput(Arrays.asList(speaker, wired), true));
+        assertSame(speaker, LiveAudioPolicy.chooseOutput(Collections.singletonList(speaker), true));
+    }
+
+    @Test public void inputMatchesSelectedHeadsetAndFallsBackToBuiltInMic() {
+        LiveAudioPolicy.RouteDevice headset = device(LiveAudioPolicy.Type.BLUETOOTH_SCO, "bt-1");
+        LiveAudioPolicy.RouteDevice other = device(LiveAudioPolicy.Type.BLUETOOTH_SCO, "bt-2");
+        LiveAudioPolicy.RouteDevice mic = device(LiveAudioPolicy.Type.BUILTIN_MIC, "watch");
+        assertSame(headset, LiveAudioPolicy.chooseInput(headset, Arrays.asList(other, mic, headset)));
+        LiveAudioPolicy.RouteDevice a2dp = device(LiveAudioPolicy.Type.BLUETOOTH_A2DP, "bt-1");
+        assertSame(headset, LiveAudioPolicy.chooseInput(a2dp, Arrays.asList(mic, headset)));
+        assertSame(mic, LiveAudioPolicy.chooseInput(device(LiveAudioPolicy.Type.USB_DEVICE, "usb"),
+                Arrays.asList(mic, other)));
+    }
+
+    @Test public void echoFallbackSuppressesAssistantAudioOnlyWhenSpeakerHasNoAec() {
+        assertTrue(LiveAudioPolicy.suppressAssistantEcho(true, true, false));
+        assertFalse(LiveAudioPolicy.suppressAssistantEcho(false, true, false));
+        assertFalse(LiveAudioPolicy.suppressAssistantEcho(true, true, true));
+        assertFalse(LiveAudioPolicy.suppressAssistantEcho(true, false, false));
+    }
+
+    @Test public void a2dpIsSelectedForMediaWhenAbsentFromCommunicationCandidates() {
+        LiveAudioPolicy.RouteDevice a2dp = device(LiveAudioPolicy.Type.BLUETOOTH_A2DP, "bt-a2dp");
+        LiveAudioPolicy.RouteDevice speaker = device(LiveAudioPolicy.Type.BUILTIN_SPEAKER, "watch");
+        LiveAudioPolicy.RouteDevice sco = device(LiveAudioPolicy.Type.BLUETOOTH_SCO, "bt-a2dp");
+        assertSame(a2dp, LiveAudioPolicy.chooseMediaOutput(Arrays.asList(a2dp, speaker), -1));
+        assertSame(sco, LiveAudioPolicy.chooseCommunicationOutput(Arrays.asList(sco, speaker), -1));
+        LiveAudioPolicy.RouteDevice headphones = device(LiveAudioPolicy.Type.WIRED_HEADPHONES, "wired");
+        assertSame(headphones, LiveAudioPolicy.chooseOutput(Arrays.asList(a2dp, headphones, speaker), false, -1));
+        assertSame(speaker, LiveAudioPolicy.chooseOutput(Collections.singletonList(speaker), true, -1));
+    }
+
+    @Test public void selectedBluetoothInputMustMatchDeviceIdentityWhenKnown() {
+        LiveAudioPolicy.RouteDevice expected = new LiveAudioPolicy.RouteDevice(
+                LiveAudioPolicy.Type.BLUETOOTH_SCO, "headset-a", 11);
+        LiveAudioPolicy.RouteDevice sameTypeOtherHeadset = new LiveAudioPolicy.RouteDevice(
+                LiveAudioPolicy.Type.BLUETOOTH_SCO, "headset-b", 12);
+        LiveAudioPolicy.RouteDevice matching = new LiveAudioPolicy.RouteDevice(
+                LiveAudioPolicy.Type.BLUETOOTH_SCO, "headset-a", 13);
+        assertFalse(LiveAudioPolicy.matchesInput(expected, sameTypeOtherHeadset));
+        assertTrue(LiveAudioPolicy.matchesInput(expected, matching));
+        assertTrue(LiveAudioPolicy.matchesInput(expected,
+                device(LiveAudioPolicy.Type.BLUETOOTH_SCO, "headset-a")));
+        LiveAudioPolicy.RouteDevice mic = device(LiveAudioPolicy.Type.BUILTIN_MIC, "watch");
+        assertSame(mic, LiveAudioPolicy.chooseInput(expected, Arrays.asList(sameTypeOtherHeadset, mic)));
+    }
+
+    @Test public void playbackRouteFailsClosedForMixedSpeakerAndHeadset() {
+        assertEquals(LiveAudioPolicy.PlaybackRoute.SPEAKER,
+                LiveAudioPolicy.playbackRoute(Collections.singletonList(LiveAudioPolicy.Type.BUILTIN_SPEAKER)));
+        assertEquals(LiveAudioPolicy.PlaybackRoute.EXTERNAL,
+                LiveAudioPolicy.playbackRoute(Collections.singletonList(LiveAudioPolicy.Type.BLUETOOTH_A2DP)));
+        assertEquals(LiveAudioPolicy.PlaybackRoute.MIXED, LiveAudioPolicy.playbackRoute(Arrays.asList(
+                LiveAudioPolicy.Type.BUILTIN_SPEAKER, LiveAudioPolicy.Type.BLUETOOTH_A2DP)));
+        assertEquals(LiveAudioPolicy.PlaybackRoute.UNKNOWN,
+                LiveAudioPolicy.playbackRoute(Collections.emptyList()));
+        assertTrue(LiveAudioPolicy.suppressAssistantEcho(LiveAudioPolicy.PlaybackRoute.MIXED, true, false));
+        assertFalse(LiveAudioPolicy.suppressAssistantEcho(LiveAudioPolicy.PlaybackRoute.EXTERNAL, true, false));
+    }
+
+    private static LiveAudioPolicy.RouteDevice device(LiveAudioPolicy.Type type, String address) {
+        return new LiveAudioPolicy.RouteDevice(type, address);
+    }
+}

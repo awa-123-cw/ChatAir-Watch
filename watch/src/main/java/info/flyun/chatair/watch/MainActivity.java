@@ -90,7 +90,7 @@ public final class MainActivity extends WatchUi {
         LinearLayout status=row();status.setGravity(Gravity.CENTER);
         TextView mode=label(concise()?"腕上简答":"详细回答",22,ACCENT,true);
         status.addView(mode);gap(status,15);
-        View dot=new View(this);dot.setBackground(bg(0xff60727d,4));status.addView(dot,box(5,5));gap(status,15);
+        View dot=new View(this);dot.setBackground(bg(MUTED,4));status.addView(dot,box(5,5));gap(status,15);
         TextView model=label(db.enabled("configured",false)?db.model(db.provider()):"未配置",21,MUTED,false);
         model.setMaxWidth(px(179));model.setSingleLine();model.setEllipsize(TextUtils.TruncateAt.END);
         status.addView(model);
@@ -189,6 +189,7 @@ public final class MainActivity extends WatchUi {
         page("设置","设置","gear",SOFT,this::home);
         item("表冠设置",null,ACCENT,this::crownSettings);
         item("服务与模型",db.enabled("configured",false)?db.provider():"未配置",SOFT,this::providers);
+        item("视觉主题",ThemePalette.active.name,ACCENT,this::themes);
         String preset=profiles.selected(Profiles.DEFAULT);
         item("角色与提示词",preset.isEmpty()?null:profiles.name(preset),SOFT,this::roles);
         item("语音与生图",null,SOFT,()->services.menu(this::settings));
@@ -202,6 +203,36 @@ public final class MainActivity extends WatchUi {
         option("大字回答","larger",false);
         para("省电时关闭过渡和滚动动画，降低流式更新频率。系统省电模式优先。",22,MUTED);
         full("手表版 1.8 · 关于",null,MUTED,PANEL2,this::about);
+    }
+    private void themes(){
+        page("视觉主题","视觉主题","logo",ACCENT,this::settings);
+        para("整套界面、玻璃质感、光球配色和转场节奏会一起变化。",22,MUTED);
+        for(ThemePalette theme:ThemePalette.ALL){
+            boolean selected=db.prefs.getInt("theme",ThemePalette.CURRENT)==theme.id;
+            LinearLayout swatches=row();
+            int[] colors={theme.background,theme.panel,theme.accent,theme.waveA,theme.rose};
+            for(int color:colors){
+                View swatch=new View(this);
+                swatch.setBackground(bg(color,19));
+                LinearLayout.LayoutParams lp=box(34,34);lp.rightMargin=px(6);swatches.addView(swatch,lp);
+            }
+            content.addView(swatches,box(MATCH,44));
+            item(theme.name,selected?"已选":null,theme.accent,()->{
+                db.prefs.edit().putInt("theme",theme.id).apply();
+                applyTheme(theme);refreshEffects();settings();
+                notice("已切换到"+theme.name);
+            });
+            para(themeDescription(theme.id),20,MUTED);
+            space(4);
+        }
+    }
+    private static String themeDescription(int id){
+        switch(id){
+            case ThemePalette.PORCELAIN:return "月白底色与清透陶瓷层次，动作轻柔、留白更明亮。";
+            case ThemePalette.ULTRAVIOLET:return "深紫底色、霓虹粉紫和更有张力的弹性转场。";
+            case ThemePalette.EMBER:return "煤黑与熔金橘红，光球呼吸更克制，回应收束更明显。";
+            default:return "深海蓝黑、青色流光和均衡呼吸，保留原始视觉气质。";
+        }
     }
     private void replySpeed(){
         page("回答节奏","回答节奏","edit",ACCENT,this::settings);
@@ -312,14 +343,14 @@ public final class MainActivity extends WatchUi {
         track.addView(thumb,lp);
         line.addView(track,box(56,32));
         boolean enabled=db.enabled(pref,def);
-        track.setBackground(bg(enabled?TRACK:0xff48545f,18));
+        track.setBackground(bg(enabled?TRACK:OUTLINE,18));
         thumb.setTranslationX(enabled?px(24):0);
         click(line,title+(enabled?" 开启":" 关闭"),PANEL,28,()->{
             toggle(pref,def);
             boolean on=db.enabled(pref,def);
             float end=on?px(24):0;
             line.setContentDescription(title+(on?" 开启":" 关闭"));
-            track.setBackground(bg(on?TRACK:0xff48545f,18));
+        track.setBackground(bg(on?TRACK:OUTLINE,18));
             thumb.animate().cancel();
             if(animate())thumb.animate().translationX(end).setDuration(165).start();
             else thumb.setTranslationX(end);

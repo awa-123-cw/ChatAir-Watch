@@ -24,9 +24,11 @@ import android.widget.LinearLayout.LayoutParams;
 /** Scale to the short side in pixels. Watch ROMs vary widely in their advertised logical density. */
 abstract class WatchUi extends Activity {
     // One cyan hue, with contrast supplied by luminance. Coral denotes attention or destructive actions.
-    static final int INK=0xfff2f9fa, MUTED=0xffa3b6bd, ACCENT=0xff77e7f3, SOFT=0xffb3e3ea,
-            PANEL=0xff151e23, PANEL2=0xff10171b, DARK=0xff03252b, SELECTED=0xff103038,
-            OUTLINE=0xff438994, TRACK=0xff208390, ROSE=0xffffa4a5;
+    static int INK=ThemePalette.active.ink, MUTED=ThemePalette.active.muted,
+            ACCENT=ThemePalette.active.accent, SOFT=ThemePalette.active.soft,
+            PANEL=ThemePalette.active.panel, PANEL2=ThemePalette.active.panel2,
+            DARK=ThemePalette.active.dark, SELECTED=ThemePalette.active.selected,
+            OUTLINE=ThemePalette.active.outline, TRACK=ThemePalette.active.track, ROSE=ThemePalette.active.rose;
     static final int MATCH=-1, WRAP=-2;
     final Handler main=new Handler(Looper.getMainLooper());
     WatchStore db;
@@ -35,7 +37,7 @@ abstract class WatchUi extends Activity {
     LinearLayout layout, content;
     PageMotion.Screen root;
     PageMotion motion;
-    final GlassField light=new GlassField();
+    GlassField light;
     GlassTouch contact;
     boolean reduced;
     private FrameLayout stage;
@@ -60,6 +62,7 @@ abstract class WatchUi extends Activity {
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         db=new WatchStore(this);
+        applyTheme(ThemePalette.get(db.prefs.getInt("theme",ThemePalette.CURRENT)));
         crown=new CrownController(this);
         if(Build.VERSION.SDK_INT>=28){
             WindowManager.LayoutParams flags=getWindow().getAttributes();
@@ -71,7 +74,7 @@ abstract class WatchUi extends Activity {
         scale=Math.min(getResources().getDisplayMetrics().widthPixels/378f,
                 getResources().getDisplayMetrics().density * 1.48f);
         stage=new FrameLayout(this);
-        stage.setBackgroundColor(Color.BLACK);
+        stage.setBackgroundColor(ThemePalette.active.background);
         motion=new PageMotion(this,stage);
         if(Build.VERSION.SDK_INT>=30){
             // System bars are transient. Only the soft keyboard should resize the editor.
@@ -98,6 +101,18 @@ abstract class WatchUi extends Activity {
     }
 
     final int px(float size){return Math.round(size*scale);}
+    final void applyTheme(ThemePalette theme){
+        ThemePalette.active=theme;
+        INK=theme.ink;MUTED=theme.muted;ACCENT=theme.accent;SOFT=theme.soft;
+        PANEL=theme.panel;PANEL2=theme.panel2;DARK=theme.dark;SELECTED=theme.selected;
+        OUTLINE=theme.outline;TRACK=theme.track;ROSE=theme.rose;
+        light=new GlassField(theme);
+        if(stage!=null)stage.setBackgroundColor(theme.background);
+        if(Build.VERSION.SDK_INT>=21){
+            getWindow().setStatusBarColor(theme.background);
+            getWindow().setNavigationBarColor(theme.background);
+        }
+    }
     final float sp(int size){return px(size)/getResources().getDisplayMetrics().scaledDensity;}
     final boolean eco(){return db.enabled("eco",false)||((PowerManager)getSystemService(POWER_SERVICE)).isPowerSaveMode();}
     final boolean animate(){
@@ -225,7 +240,7 @@ abstract class WatchUi extends Activity {
         return e;
     }
     final EditText input(String hint,String value,boolean multi,boolean secret){
-        EditText e=new EditText(this);e.setTextColor(INK);e.setHintTextColor(0xff8799a6);
+        EditText e=new EditText(this);e.setTextColor(INK);e.setHintTextColor(MUTED);
         e.setTextSize(TypedValue.COMPLEX_UNIT_PX,px(multi?26:23));
         e.setPadding(px(19),px(16),px(19),px(16));e.setHint(hint);
         e.setSingleLine(!multi);

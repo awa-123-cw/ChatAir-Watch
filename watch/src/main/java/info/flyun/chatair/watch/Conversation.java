@@ -16,26 +16,35 @@ final class Conversation {
     private final MainActivity ui;
     private final Map<String,String> drafts=new HashMap<>();
     private String thread,mode,role,title,newDraft="",newMode,newRole;
-    private Runnable previous;
+    private ThreadModel newModel=ThreadModel.GLOBAL,threadModel=ThreadModel.GLOBAL;
+    private Runnable previous,modelBack;
     private int total,offset,restoreCursor=-1;
     private List<Turn> rows;
     private View owner,send,cancel,voice,skip;
+    private LinearLayout contextBar,retryControl;
+    private TextView contextLabel,contextAction;
     private TextView live;
     private ReplyPreview preview;
     private boolean revealing;
     private android.animation.ValueAnimator lineScroll;
     EditText editor;
     private boolean follow,failed;
-    private Turn active;
+    private long contextStart,contextUndo=-1;
+    private Turn active,pendingRetry,retryOriginal;
+    private boolean activeRetry;
     private WatchApi api;
     private ReplyPump pump;
     private ThoughtCard notes;
 
     Conversation(MainActivity ui){this.ui=ui;}
     boolean hasDraft(){return !newDraft.isEmpty();}
+    boolean generating(){return api!=null;}
     void forget(String id){
         if(id==null)drafts.clear();else drafts.remove(id);
-        if(id==null || id.equals(thread)){thread=null;previous=null;}
+        if(id==null || id.equals(thread)){
+            thread=null;previous=null;threadModel=ThreadModel.GLOBAL;
+            if(id==null)newModel=ThreadModel.GLOBAL;
+        }
     }
     private String draft(){return editor.getText().toString();}
     private String speaker(){
@@ -55,6 +64,7 @@ final class Conversation {
         if(editor==null)return;
         b.putString("draft",draft());
         b.putString("mode",mode);b.putString("profile",role);
+        b.putString("modelProvider",newModel.provider);b.putString("modelModel",newModel.model);
         b.putString("parent",thread);b.putInt("cursor",editor.getSelectionStart());
         b.putBoolean("voice",ui.voice.pending);
     }
@@ -66,6 +76,7 @@ final class Conversation {
         if(id==null){
             newDraft=b.getString("draft","");newMode=b.getString("mode",MainActivity.FREE);
             newRole=b.getString("profile","");
+            newModel=ThreadModel.of(b.getString("modelProvider",""),b.getString("modelModel",""));
             resumeDraft(ui::home);
         }else{
             drafts.put(id,b.getString("draft",""));
@@ -75,10 +86,10 @@ final class Conversation {
     void fresh(String mode,Runnable up,boolean type){
         newDraft="";
         newRole=MainActivity.FREE.equals(mode)?ui.profiles.selected(Profiles.DEFAULT):"";
-        newMode=mode;
-        show(null,mode,"",new ArrayList<>(),0,0,0,up,type);
+        newMode=mode;newModel=ThreadModel.GLOBAL;
+        show(null,mode,"",new ArrayList<>(),0,0,0,up,type,newModel,0,-1);
     }
-    void resumeDraft(Runnable up){show(null,newMode,"",new ArrayList<>(),0,0,0,up,false);}
+    void resumeDraft(Runnable up){show(null,newMode,"",new ArrayList<>(),0,0,0,up,false,newModel,0,-1);}
     private void reopen(){
         if(thread==null)resumeDraft(previous);else ui.chats.open(thread);
     }
@@ -91,12 +102,135 @@ final class Conversation {
             reopen();
         });
     }
-    void show(String id,String mode,String name,List<Turn> history,int count,int offset,int y,Runnable up,boolean type){
+    private ThreadModel currentModel(){return thread==null?newModel:threadModel;}
+    private void models(){
+        if(api!=null){ui.notice("回答结束后可切换模型");return;}
+        modelBack=this::reopen;
+        modelPicker(currentModel());
+    }
+    void modelsFromManage(Runnable done){
+        if(api!=null){ui.notice("回答结束后可切换模型");return;}
+        modelBack=done;
+        modelPicker(currentModel());
+    }
+    private String contextText(){
+        if(contextUndo>=0)return "上下文已重置 · 历史保留";
+        return contextStart>0?"上下文已重置 · 仅发送新消息":"上下文带入最近对话";
+    }
+    private void addContextControl(){
+        if(thread==null)return;
+        contextBar=ui.row();contextBar.setPadding(ui.px(5),ui.px(2),ui.px(5),ui.px(8));
+        contextLabel=ui.label(contextText(),19,contextStart>0||contextUndo>=0?ACCENT:MUTED,false);
+        contextLabel.setSingleLine();contextLabel.setEllipsize(TextUtils.TruncateAt.END);
+        contextBar.addView(contextLabel,ui.weight(45));ui.gap(contextBar,8);
+        contextAction=ui.label(contextUndo>=0?"撤回":"重置",19,ACCENT,true);
+        contextAction.setGravity(Gravity.CENTER);
+        ui.click(contextAction,contextUndo>=0?"撤回上下文重置":"重置上下文",PANEL2,24,
+                contextUndo>=0?this::undoContext:this::resetContext);
+        contextBar.addView(contextAction,ui.box(76,43));
+        LinearLayout.LayoutParams lp=ui.box(MATCH,50);lp.bottomMargin=ui.px(8);
+        ui.content.addView(contextBar,0,lp);
+    }
+    private void updateContextControl(){
+        if(contextLabel==null||contextAction==null)return;
+        contextLabel.setText(contextText());
+        contextLabel.setTextColor(contextStart>0||contextUndo>=0?ACCENT:MUTED);
+        boolean canUndo=contextUndo>=0;
+        contextAction.setText(canUndo?"撤回":"重置");
+        contextAction.setContentDescription(canUndo?"撤回上下文重置":"重置上下文");
+        contextAction.setOnClickListener(v->{
+            ui.motion.finish();
+            if(canUndo)undoContext();else resetContext();
+        });
+    }
+    private void resetContext(){
+        if(thread==null||total==0)return;
+        if(api!=null){ui.notice("回答结束后可重置上下文");return;}
+        long previousBoundary=contextStart;
+        ui.chats.resetContext(thread,boundary->{
+            contextUndo=previousBoundary;contextStart=boundary;updateContextControl();
+            ui.notice("已重置上下文，聊天历史仍保留");
+        });
+    }
+    private void undoContext(){
+        if(thread==null||contextUndo<0)return;
+        if(api!=null){ui.notice("回答结束后可撤回重置");return;}
+        ui.chats.undoResetContext(thread,boundary->{
+            if(boundary>=0){contextStart=boundary;contextUndo=-1;updateContextControl();
+                ui.notice("已撤回上下文重置");}
+        });
+    }
+    private void modelPicker(ThreadModel current){
+        ThreadModel shown=currentModel();
+        ui.page("model-select","本会话模型","list",ACCENT,modelBack==null?this::reopen:modelBack);
+        ui.para("当前："+shown.label(ui.db.provider(),ui.db.model(ui.db.provider())),21,ACCENT);
+        ui.para("仅对此会话生效，不修改全局模型。",21,MUTED);
+        boolean global=shown.inherited();
+        ui.full(global?"沿用全局模型 · 已选":"沿用全局模型",global?"check":null,
+                global?DARK:INK,global?ACCENT:PANEL,()->applyModel(ThreadModel.GLOBAL));
+        for(int k=0;k<WatchStore.PROVIDERS.length;k++){
+            String p=WatchStore.PROVIDERS[k];
+            if(!ui.db.hasKey(p) && !p.equals(ui.db.provider()))continue;
+            String model=ui.db.model(p);
+            ThreadModel choice=ThreadModel.of(p,model);
+            boolean on=shown.equals(choice);
+            String title=ThreadModel.providerName(p)+" · "+ThreadModel.shortModel(model);
+            ui.full(title,on?"check":null,on?DARK:INK,on?ACCENT:PANEL,()->applyModel(choice));
+        }
+        ui.full("手填模型 ID",null,ACCENT,PANEL,()->modelProviderPicker(current));
+    }
+    private void modelProviderPicker(ThreadModel current){
+        ui.page("model-provider","选择供应商","list",SOFT,()->modelPicker(current));
+        ui.para("选择供应商后填写模型 ID。仅保存到本会话。",21,MUTED);
+        for(String p:WatchStore.PROVIDERS){
+            if(!ui.db.hasKey(p) && !p.equals(ui.db.provider()))continue;
+            ui.full(ThreadModel.providerName(p),null,INK,PANEL,()->modelInput(p,current));
+        }
+    }
+    private void modelInput(String provider,ThreadModel current){
+        ui.page("model-input","手填模型 ID","edit",SOFT,()->modelProviderPicker(current));
+        boolean inherited=current.inherited();
+        String initial=inherited || !provider.equals(current.provider)
+                ?ui.db.model(provider):current.model;
+        ui.para("供应商："+ThreadModel.providerName(provider),22,ACCENT);
+        EditText field=ui.field("模型 ID",initial==null?"":initial,false,false);
+        ui.full("保存模型","check",DARK,ACCENT,()->{
+            String model=field.getText().toString().trim();
+            if(model.isEmpty()){ui.notice("请填写模型 ID");return;}
+            if(model.length()>256){ui.notice("模型 ID 最多 256 个字符");return;}
+            ui.hideKeyboard();
+            applyModel(ThreadModel.of(provider,model));
+        });
+        ui.para("模型 ID 会用于本会话之后的每次提问。",21,MUTED);
+        ui.keyboard(field);
+    }
+    private void applyModel(ThreadModel choice){
+        if(api!=null){ui.notice("回答结束后可切换模型");return;}
+        String label=choice.label(ui.db.provider(),ui.db.model(ui.db.provider()));
+        if(thread==null){
+            newModel=choice;
+            ui.notice("本会话模型："+label);
+            Runnable back=modelBack;
+            if(back==null)reopen();else back.run();
+        }else{
+            String id=thread;
+            ui.chats.setModel(id,choice,()->{
+                threadModel=choice;
+                ui.notice("本会话模型："+label);
+                Runnable back=modelBack;
+                if(back==null)reopen();else back.run();
+            });
+        }
+    }
+    void show(String id,String mode,String name,List<Turn> history,int count,int offset,int y,Runnable up,
+              boolean type,ThreadModel model,long contextStart,long contextUndo){
         int i=Arrays.asList(MainActivity.MODES).indexOf(mode);
         String heading=id!=null?name:i<0?"输入问题":mode;
         LinearLayout top=ui.page(id==null?"editor":PageTrail.thread(id),heading,
                 id==null?(i<0?"keys":MainActivity.SYMBOLS[i]):null,ACCENT,this::back);
         this.mode=mode;thread=id;title=heading;rows=history;total=count;this.offset=offset;
+        threadModel=model==null?ThreadModel.GLOBAL:model;
+        this.contextStart=contextStart;this.contextUndo=contextUndo;
         previous=up;owner=ui.root;active=null;failed=false;
         role=id==null?newRole:ui.profiles.selected(Profiles.thread(id));
         if(ui.profiles.name(role).isEmpty())role="";
@@ -105,15 +239,15 @@ final class Conversation {
         ui.root.title.setOnClickListener(v->roles());
         ui.root.title.setContentDescription("当前角色 "+speaker());
         if(id==null){
-            top.addView(ui.iconButton("角色与提示词","role",ACCENT,PANEL,this::roles),ui.box(62,62));
+            top.addView(ui.iconButton("角色与提示词","role",ACCENT,PANEL,this::roles),ui.box(56,56));
         }else{
             top.addView(ui.iconButton("切换会话","switch",SOFT,PANEL,()->{
                 if(available())ui.chats.switchFrom(thread,offset);
-            }),ui.box(58,58));
-            ui.gap(top,9);
+            }),ui.box(56,56));
+            ui.gap(top,8);
             top.addView(ui.iconButton("管理会话","more",INK,PANEL,()->{
                 if(available())ui.chats.more(thread,offset);
-            }),ui.box(58,58));
+            }),ui.box(56,56));
         }
         ui.content.setPadding(ui.px(23),ui.px(4),ui.px(23),ui.px(10));
         ui.scroll.setVerticalFadingEdgeEnabled(true);
@@ -146,7 +280,10 @@ final class Conversation {
                     bar.addView(ui.button(sym,null,SOFT,PANEL2,()->insert(sym)),ui.weight(60));
                 ui.content.addView(bar,ui.box(MATCH,60));
             }
-        }else render();
+        }else{
+            this.contextStart=contextStart;this.contextUndo=contextUndo;
+            render();
+        }
         composer(i);
         if(restoreCursor>=0){
             editor.setSelection(Math.min(restoreCursor,editor.length()));
@@ -269,6 +406,8 @@ final class Conversation {
     }
     private void render(){
         clear();
+        contextBar=null;contextLabel=contextAction=null;retryControl=null;
+        addContextControl();
         int first=total-offset-rows.size()+1;
         if(first>1)ui.full("更早记录",null,SOFT,PANEL2,()->page(offset+rows.size()));
         boolean math=false;
@@ -288,27 +427,68 @@ final class Conversation {
             ui.full("较新记录",null,SOFT,PANEL2,()->page(Math.max(0,offset-CHAT_PAGE)));
             if(offset>CHAT_PAGE)ui.full("回到最新",null,ACCENT,PANEL2,()->page(0));
         }
+        if(api==null)addRetryControl();
+    }
+
+    private void addRetryControl(){
+        if(offset!=0||api!=null)return;
+        if(retryControl!=null && retryControl.getParent()==ui.content)
+            ui.content.removeView(retryControl);
+        Turn latest=pendingRetry!=null?pendingRetry:
+                rows!=null&&!rows.isEmpty()?rows.get(rows.size()-1):null;
+        if(latest==null)return;
+        LinearLayout button=ui.row();button.setGravity(Gravity.CENTER);
+        button.addView(ui.icon("retry",ACCENT),ui.box(25,25));ui.gap(button,9);
+        button.addView(ui.label("重新回答最新问题",21,ACCENT,true));
+        ui.click(button,"重新回答最新问题",SELECTED,25,this::retryLatest);
+        LinearLayout.LayoutParams lp=ui.box(MATCH,61);lp.bottomMargin=ui.px(10);
+        ui.content.addView(button,lp);retryControl=button;
+    }
+    private void retryLatest(){
+        if(api!=null||editor==null||offset!=0)return;
+        Turn latest=pendingRetry!=null?pendingRetry:
+                rows!=null&&!rows.isEmpty()?rows.get(rows.size()-1):null;
+        if(latest==null){ui.notice("没有可重试的问题");return;}
+        pendingRetry=latest;send();
     }
 
     void send(){
         if(editor==null || api!=null || ui.voice.busy())return;
-        String question=draft().trim();
+        Turn replacing=pendingRetry;
+        boolean retrying=replacing!=null;
+        String question=retrying?replacing.question:draft().trim();
         if(question.isEmpty()){ui.notice("请先输入消息");ui.keyboard(editor);return;}
         ui.hideKeyboard();
         if(!ui.db.enabled("configured",false)){ui.setup(this::reopen);return;}
-        if(offset>0){ui.chats.latest(thread,question);return;}
-        String p=ui.db.provider(),base=ui.db.base(p),model=ui.db.model(p),prior=thread;
+        if(offset>0&&!retrying){ui.chats.latest(thread,question);return;}
+        String prior=retrying?(replacing.saved?thread:replacing.parentThread):thread;
+        ThreadModel pendingModel=prior==null?newModel:threadModel;
         String custom=ui.profiles.prompt(role);
         boolean brief=custom.isEmpty() && ui.db.enabled("brief",true);
-        Turn turn=new Turn(mode,question,prior);
-        turn.speaker=speaker();active=turn;
+        Turn turn=new Turn(retrying?replacing.mode:mode,question,
+                retrying?replacing.thread:prior);
+        if(retrying){
+            turn.id=replacing.id;turn.saved=replacing.saved;turn.speaker=replacing.speaker;
+            turn.parentThread=replacing.parentThread;
+            retryOriginal=replacing;activeRetry=true;
+        }else{turn.parentThread=prior;retryOriginal=null;activeRetry=false;}
+        if(turn.speaker==null||turn.speaker.isEmpty())turn.speaker=speaker();
+        active=turn;
+        turn.modelProvider=pendingModel.provider;turn.modelModel=pendingModel.model;
         Reasoning prefs=ui.db.reasoning();
         WatchApi client=new WatchApi(prefs,custom);
         api=client;
-        editor.setText("");
-        if(prior==null){clear();newDraft="";}
+        if(retryControl!=null)retryControl.setVisibility(View.GONE);
+        pendingRetry=null;
+        if(!retrying)editor.setText("");
+        if(prior==null){
+            if(!retrying){clear();newDraft="";}
+        }
         else{
-            drafts.remove(prior);
+            if(!retrying)drafts.remove(prior);
+            if(retrying&&replacing.saved&&!rows.isEmpty()&&rows.get(rows.size()-1).id==replacing.id){
+                rows.remove(rows.size()-1);render();
+            }
             if(rows.size()>=CHAT_PAGE || notes!=null || failed){
                 while(rows.size()>=CHAT_PAGE)rows.remove(0);
                 render();
@@ -351,12 +531,24 @@ final class Conversation {
         pump=listener;
         IO.execute(()->{
             final List<String> history;
-            try{history=ui.db.chats.context(prior,custom.isEmpty()?6:16);}
-            catch(RuntimeException bad){listener.error("无法读取会话，请重试。");return;}
-            if(prior!=null && history.isEmpty()){listener.error("原会话不存在");return;}
+            final ThreadModel selected;
+            try{
+                history=ui.db.chats.context(prior,custom.isEmpty()?6:16,
+                        retrying&&replacing.saved?replacing.id:Long.MAX_VALUE);
+                if(prior!=null){
+                    ChatHistory.Chat chat=ui.db.chats.chat(prior);
+                    if(chat==null){listener.error("原会话不存在");return;}
+                    selected=ThreadModel.of(chat.modelProvider,chat.modelName);
+                }else selected=pendingModel;
+            }catch(RuntimeException bad){listener.error("无法读取会话，请重试。");return;}
             ui.background(()->{
-                try{client.start(p,base,ui.db.readKey(p,base),model,turn.mode,brief,history,question,listener);}
-                catch(Exception bad){listener.error("密钥读取失败，请重新保存。");}
+                try{
+                    String global=ui.db.provider();
+                    String p=selected.provider(global);
+                    String base=ui.db.base(p);
+                    String model=selected.model(global,ui.db.model(global));
+                    client.start(p,base,ui.db.readKey(p,base),model,turn.mode,brief,history,question,listener);
+                }catch(Exception bad){listener.error("密钥读取失败，请重新保存。");}
             });
         });
     }
@@ -382,14 +574,21 @@ final class Conversation {
         send.setVisibility(View.VISIBLE);cancel.setVisibility(View.GONE);
         if(body.trim().isEmpty()){
             failed=true;
-            if(editor.length()==0){editor.setText(active.question);editor.setSelection(editor.length());}
+            if(activeRetry&&retryOriginal!=null&&retryOriginal.saved){
+                rows.add(retryOriginal);render();ui.notice(warning==null?"未收到回答":warning);
+                retryOriginal=null;activeRetry=false;return;
+            }
+            pendingRetry=activeRetry&&retryOriginal!=null?retryOriginal:active;
+            if(editor.length()==0&&!activeRetry){editor.setText(active.question);editor.setSelection(editor.length());}
             live.setTextColor(ROSE);live.setText(warning==null?"未收到回答":warning);
-            live.setOnClickListener(v->{editor.setText(active.question);editor.setSelection(editor.length());});
+            addRetryControl();
+            retryOriginal=null;activeRetry=false;
             return;
         }
         boolean first=thread==null;
         if(first){
             thread=active.thread;
+            threadModel=ThreadModel.of(active.modelProvider,active.modelModel);
             ui.profiles.assign(Profiles.thread(thread),role);
             title=ChatNavigation.title(active.question);
             ui.root.title.setText(role.isEmpty()?title:speaker());
@@ -399,9 +598,24 @@ final class Conversation {
             head.addView(ui.iconButton("会话记录","chats",SOFT,PANEL,()->{
                 if(available())ui.chats.open(thread);
             }),ui.box(58,58));
+            addContextControl();
         }
         active.body=body;active.partial=warning!=null;
-        ui.chats.save(active);total++;rows.add(active);
+        if(activeRetry&&retryOriginal!=null&&retryOriginal.saved){
+            retryOriginal.body=body;retryOriginal.partial=warning!=null;
+            retryOriginal.speaker=active.speaker;
+            ui.chats.replace(retryOriginal);
+            rows.add(retryOriginal);
+            int y=follow?-1:ui.scroll.getScrollY();
+            render();if(y>=0)ui.restore(y);
+            pendingRetry=null;retryOriginal=null;activeRetry=false;
+            send.setVisibility(View.VISIBLE);cancel.setVisibility(View.GONE);
+            failed=false;
+            addRetryControl();
+            editor.setHint(!role.isEmpty()?"发给"+speaker()+"…":MainActivity.FREE.equals(mode)?"写消息…":MainActivity.hint(mode));
+            return;
+        }
+        ui.chats.save(active,()->{if(owner==ui.root)addRetryControl();});total++;rows.add(active);
         live.animate().cancel();live.setAlpha(1);live.setTranslationY(0);
         boolean equation=FormulaText.containsMath(body),questionMath=FormulaText.containsMath(active.question);
         if((questionMath || equation) && notes!=null && !active.thought.isEmpty()){
@@ -434,6 +648,7 @@ final class Conversation {
             ui.space(20);
         }
         if(warning!=null)ui.para(warning,21,ROSE);
+        pendingRetry=null;retryOriginal=null;activeRetry=false;
         editor.setHint(!role.isEmpty()?"发给"+speaker()+"…":MainActivity.FREE.equals(mode)?"写消息…":MainActivity.hint(mode));
     }
 

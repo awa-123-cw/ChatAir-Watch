@@ -28,7 +28,7 @@ final class CallPage {
     private Route route;
     private CallVolume volume;
     private int oldVolumeStream;
-    private final android.graphics.drawable.ColorDrawable dimmer=new android.graphics.drawable.ColorDrawable(0xff000000);
+    private android.graphics.drawable.ColorDrawable dimmer;
     CallPage(MainActivity ui){this.ui=ui;}
 
     /** Audio service binder calls may stall for several display periods. Acquire and release
@@ -36,7 +36,6 @@ final class CallPage {
     private final class Route implements AudioManager.OnAudioFocusChangeListener {
         private final MossLive client;
         private AudioManager manager;
-        private int oldMode;
         private boolean focused;
         private CallOutput output;
         Route(MossLive client){this.client=client;}
@@ -47,15 +46,11 @@ final class CallPage {
             if(client.closed())return;
             try{
                 manager=(AudioManager)ui.getSystemService(android.content.Context.AUDIO_SERVICE);
-                oldMode=manager.getMode();
                 focused=manager.requestAudioFocus(this,client.stream(),AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                         ==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
                 if(!focused){client.fail("音频被其他应用占用");return;}
                 if(client.closed())return;
-                if(!client.media){
-                    try{manager.setMode(AudioManager.MODE_IN_COMMUNICATION);}catch(RuntimeException ignored){}
-                    output=new CallOutput(ui,client,manager);output.start();
-                }
+                output=new CallOutput(ui,client,manager);output.start();
                 String base=ui.db.base("live");
                 client.start(base,ui.db.readKey("live",base));
             }catch(Exception failure){client.fail("请检查通话设置和密钥");}
@@ -63,7 +58,6 @@ final class CallPage {
         void release(){
             if(!focused)return;
             if(output!=null)output.close();
-            if(!client.media)try{manager.setMode(oldMode);}catch(RuntimeException ignored){}
             try{manager.abandonAudioFocus(this);}catch(RuntimeException ignored){}
             focused=false;
         }
@@ -79,6 +73,7 @@ final class CallPage {
         if(ui.db.hasKey("live"))ui.background(MossLive::prepare);
         originalBack=ui.back;ui.back=this::hang;
         source=ui.art;
+        dimmer=new android.graphics.drawable.ColorDrawable(ThemePalette.active.overlay);
         int[] a=new int[2],r=new int[2];source.getLocationInWindow(a);ui.root.getLocationInWindow(r);
         int x=a[0]-r[0],y=a[1]-r[1];
         overlay=new FrameLayout(ui);overlay.setOnClickListener(v->closeVolume());
@@ -152,7 +147,8 @@ final class CallPage {
         if(!ui.waveEnabled || Math.abs(end-progress)<.02f){move(end);done.run();return;}
         transition=ValueAnimator.ofFloat(progress,end);
         transition.setInterpolator(new LinearInterpolator());
-        transition.setDuration((long)((end>0?Orbit.ENTER:Orbit.EXIT)*Math.abs(end-progress)));
+        transition.setDuration(Math.round((end>0?Orbit.ENTER:Orbit.EXIT)*ThemePalette.active.motionScale
+                *Math.abs(end-progress)));
         // ValueAnimator already uses the display clock. Update once on every delivered frame.
         transition.addUpdateListener(a->move((float)a.getAnimatedValue()));
         transition.addListener(new AnimatorListenerAdapter(){
@@ -199,7 +195,8 @@ final class CallPage {
         if(closing || voicePanel!=null)return;
         if(session==null || !session.ready){ui.notice("接通后可切换音色");return;}
         voicePanel=ui.col();voicePanel.setClickable(true);
-        voicePanel.setBackgroundColor(0xfa030c11);voicePanel.setPadding(ui.px(23),ui.px(12),ui.px(23),ui.px(12));
+        voicePanel.setBackgroundColor(0xfa000000|(ThemePalette.active.background&0x00ffffff));
+        voicePanel.setPadding(ui.px(23),ui.px(12),ui.px(23),ui.px(12));
         LinearLayout top=ui.row();
         top.addView(ui.label("通话音色",25,INK,true),ui.weight(MATCH));
         top.addView(ui.iconButton("关闭音色选择","cross",SOFT,PANEL,this::closePicker),ui.box(58,58));
@@ -269,6 +266,7 @@ final class CallPage {
         if(overlay==null || closing)return;
         for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(true);
         if(!ui.db.hasKey("live"))return;
+        if(orb!=null)orb.connecting(true);
         title.setText("正在连接");caption.notice(ui.getString(R.string.moss_title));
         ui.voice.microphone(()->{if(overlay!=null&&!closing)connect();},()->{
             if(overlay==null||closing)return;
@@ -294,6 +292,7 @@ final class CallPage {
             public void state(String state,String text){
                 ui.main.post(()->{
                     if(session!=client || client.closed())return;
+                    if(client.ready && "正在连接".contentEquals(title.getText()))orb.connected();
                     if(client.ready && "正在连接".contentEquals(title.getText()))
                         orb.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                     title.setText(state);
@@ -302,12 +301,25 @@ final class CallPage {
             }
             public void caption(boolean assistant,String id,String text,boolean revision){
                 ui.main.post(()->{
-                    if(session==client && !client.closed())caption.snapshot(assistant,id,text,revision);
+                    if(session==client && !client.closed() && caption!=null)
+                        caption.snapshot(assistant,id,text,revision);
+                });
+            }
+            public void inputTurn(String id){
+                ui.main.post(()->{
+                    if(session==client && !client.closed() && caption!=null)
+                        caption.inputTurn(id);
+                });
+            }
+            public void routeChanged(){
+                ui.main.post(()->{
+                    if(session==client && !client.closed())ui.setVolumeControlStream(client.stream());
                 });
             }
             public void ended(String why){
                 ui.main.post(()->{
                     if(session!=client)return;
+                    if(orb!=null)orb.connecting(false);
                     closeVolume();closePicker();releaseAudio();title.setText("通话结束");caption.notice(why);controls();
                 });
             }

@@ -14,13 +14,7 @@ final class AirArt extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path line = new Path(), silk = new Path();
     private final Matrix matrix = new Matrix();
-    private final Shader fibers = new LinearGradient(-82, 0, 436, 16,
-            new int[]{0xff19778c,0xff49cadd,0xffccfbff,0xff41cfe2,0xff1a8da6,
-                    0xff96f6ff,0xff35bed5,0xff176e85}, null, Shader.TileMode.CLAMP);
-    private final Shader glow = new RadialGradient(177, 72, 166,
-            new int[]{0x82073844,0x48051920,0x00071116},null,Shader.TileMode.CLAMP);
-    private final Shader gleam = new RadialGradient(0, 0, 11,
-            new int[]{0xaff1ffff,0x5077ecfc,0x0044eaff},null,Shader.TileMode.CLAMP);
+    private final Shader fibers,glow,gleam;
     private final Rect visible = new Rect();
     private final Runnable tick = () -> { if (this.running) invalidate(); };
     private boolean running, retired;
@@ -33,6 +27,14 @@ final class AirArt extends View {
     AirArt(WatchUi ui) {
         super(ui);
         this.ui=ui;
+        ThemePalette theme=ThemePalette.active;
+        fibers=new LinearGradient(-82,0,436,16,new int[]{theme.waveDark,theme.waveA,
+                theme.waveLight,theme.waveB,theme.waveDark,theme.accent,theme.waveA,theme.waveDark},
+                null,Shader.TileMode.CLAMP);
+        glow=new RadialGradient(177,72,166,new int[]{0x82000000|(theme.backdrop&0x00ffffff),
+                0x48000000|(theme.background&0x00ffffff),theme.background},null,Shader.TileMode.CLAMP);
+        gleam=new RadialGradient(0,0,11,new int[]{0xafffffff,
+                0x50000000|(theme.accent&0x00ffffff),theme.background},null,Shader.TileMode.CLAMP);
         setContentDescription("轻触波形");
         setClickable(true);
         // Resume the stored wave phase. Reserve the contact ripple for actual input.
@@ -187,7 +189,7 @@ final class AirArt extends View {
         }
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(null);
-        paint.setColor(0xffb6f9ff);
+        paint.setColor(ThemePalette.active.waveLight);
         for(int i=0;i<15;i++){
             float n=phase*(.8f+.3f*(i%3))+i*4.17f;
             float x=24+(i*79%301)+8*sin(n);
@@ -201,7 +203,7 @@ final class AirArt extends View {
             paint.setShader(null);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(1.3f);
-            paint.setColor(0xffb5f8ff);
+            paint.setColor(ThemePalette.active.waveLight);
             paint.setAlpha((int)(115*(1-touch)*(1-touch)));
             c.drawCircle(x,y,6+58*(1-(1-touch)*(1-touch)),paint);
         }
@@ -216,7 +218,7 @@ final class AirArt extends View {
         paint.setAlpha((int)(190*strength));
         c.drawCircle(0,0,11,paint);
         paint.setShader(null);
-        paint.setColor(0xffecffff);
+            paint.setColor(ThemePalette.active.ink);
         paint.setAlpha((int)(255*strength));
         c.drawCircle(0,0,r,paint);
         c.restoreToCount(saved);
@@ -274,6 +276,9 @@ final class AirArt extends View {
             c.scale(getWidth()/32f,getHeight()/32f);
             switch(name) {
                 case "down":stroke(c,5,11,16,22,27,11);break;
+                case "retry":
+                    c.drawArc(5,5,27,27,42,286,false,p);
+                    stroke(c,4,5,12,5,12,13);break;
                 case "role":
                     c.drawCircle(16,10,6,p);c.drawArc(4,20,28,36,185,170,false,p);break;
                 case "image":

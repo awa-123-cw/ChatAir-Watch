@@ -19,6 +19,9 @@ final class MossLive extends WebSocketListener {
         void caption(boolean assistant,String id,String text,boolean revision);
         void ended(String reason);
         void voiceChanged(String id,boolean accepted);
+        /** Announces the stable caption key of the current input turn. */
+        default void inputTurn(String key) {}
+        default void routeChanged() {}
     }
     private static final OkHttpClient CLIENT=WatchApi.CLIENT.newBuilder().readTimeout(0,TimeUnit.SECONDS)
             .pingInterval(15,TimeUnit.SECONDS).build();
@@ -32,7 +35,8 @@ final class MossLive extends WebSocketListener {
     private final String prompt,initialVoice;
     private volatile String pendingVoice="";
     private JsonObject context;
-    private String inputTurn="",outputTurn="";
+    private final MossInputTurns inputs=new MossInputTurns();
+    private String outputTurn="";
     private volatile int phase;
     static final int LISTEN=0,USER=1,THINK=2,ANSWER=3,MUTED=4;
     private final LinkedHashSet<String> cancelled=new LinkedHashSet<>();
@@ -41,10 +45,13 @@ final class MossLive extends WebSocketListener {
     private volatile int stage=LISTEN;
     private volatile boolean speaking;
     volatile boolean muted,ready,speaker;
+    private volatile AudioDeviceInfo preferredOutput,preferredInput;
+    private volatile int routeGeneration;
+    private volatile boolean echoCancellationActive;
     final boolean media;
     volatile int gain=LiveGain.DEFAULT,otherGain=-1;
     int stream(){return media?AudioManager.STREAM_MUSIC:AudioManager.STREAM_VOICE_CALL;}
-    boolean canBoost(){return speaker && player.speakerRoute();}
+    boolean canBoost(){return speaker && player.speakerRoute() && echoCancellationActive;}
     boolean speakerControls(){return speaker && !player.externalRoute();}
     int outputGain(){
         return speakerControls() || otherGain<0?gain:otherGain;
@@ -72,6 +79,25 @@ final class MossLive extends WebSocketListener {
         if(!closed())socket=CLIENT.newWebSocket(request(base,key),this);
     }
     boolean closed(){return ended.get();}
+    void audioRoute(AudioDeviceInfo output,AudioDeviceInfo input){
+        AudioDeviceInfo oldOutput=preferredOutput,oldInput=preferredInput;
+        boolean oldSpeaker=speaker;
+        boolean changed=(oldOutput==null)!=(output==null)||(oldOutput!=null&&output!=null&&oldOutput.getId()!=output.getId())
+                ||(oldInput==null)!=(input==null)||(oldInput!=null&&input!=null&&oldInput.getId()!=input.getId());
+        preferredOutput=output;preferredInput=input;
+        speaker=output!=null && output.getType()==AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+        if(changed||oldSpeaker!=speaker){
+            routeGeneration++;
+            listener.routeChanged();
+        }
+    }
+    AudioDeviceInfo preferredOutput(){return preferredOutput;}
+    AudioDeviceInfo preferredInput(){return preferredInput;}
+    int routeGeneration(){return routeGeneration;}
+    void audioRouteSettled(){
+        routeGeneration++;
+        listener.routeChanged();
+    }
     static JsonObject event(String action){
         JsonObject o=new JsonObject();o.addProperty("action",action);return o;
     }
@@ -190,9 +216,14 @@ final class MossLive extends WebSocketListener {
                             || !"16000".equals(text(out,"sample_rate")))throw new IllegalStateException();
                     player.start();break;
                 case "input.speech.started":
-                    if(!muted){inputTurn="";stage=USER;publish();}break;
+                    if(!muted){
+                        String key=inputs.start();
+                        listener.inputTurn(key);
+                        stage=USER;publish();
+                    }break;
                 case "input.speech.stopped":
                     if(!muted){
+                        inputs.stopped();
                         // Don't let the last word jump to full volume while a stop
                         // crosses the network. A speech notification is not a stop.
                         softenUntil=speaking?System.nanoTime()+300_000_000L:0;
@@ -201,13 +232,18 @@ final class MossLive extends WebSocketListener {
                     break;
                 case "input.transcript.updated":case "input.transcript.done":case "input.transcript.revised":
                     String turn=text(d,"turn");
-                    boolean revised=action.endsWith("revised");
-                    if(!revised&&!turn.isEmpty())inputTurn=turn;
-                    listener.caption(false,revised?turn:inputTurn,text(d,"text"),revised);break;
+                    if(turn.isEmpty())turn=text(d,"turn_id");
+                    MossInputTurns.Update update=inputs.transcript(action,turn,text(d,"text"));
+                    if(update!=null){
+                        if(update.current)listener.inputTurn(update.key);
+                        listener.caption(false,update.key,update.text,update.revision);
+                    }
+                    break;
                 case "input.completed":
                     String completed=text(d,"turn");
-                    if(stage==THINK && "no_response".equals(text(d,"outcome")) &&
-                            (completed.isEmpty() || completed.equals(inputTurn))){
+                    if(completed.isEmpty())completed=text(d,"turn_id");
+                    if(inputs.completed(completed) && stage==THINK &&
+                            "no_response".equals(text(d,"outcome"))){
                         softenUntil=0;
                         stage=speaking && !backchannel?ANSWER:LISTEN;
                         publish();
@@ -277,34 +313,61 @@ final class MossLive extends WebSocketListener {
     private void record(){
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
         byte[] block=new byte[640];
+        int failures=0,stable=0;
         try{
             while(!closed()){
                 synchronized(this){
                     while(muted && !closed())wait();
                     if(closed())return;
                 }
-                AudioRecord mic=VoiceInput.recorder(true);
+                AudioRecord mic=null;
                 AcousticEchoCanceler echo=null;
+                boolean reopen=false;
+                int openedForRoute=routeGeneration();
                 try{
+                    mic=VoiceInput.recorder(true,preferredInput());
+                    boolean echoEnabled=false;
                     try{
                         if(AcousticEchoCanceler.isAvailable()){
                             echo=AcousticEchoCanceler.create(mic.getAudioSessionId());
-                            if(echo!=null)echo.setEnabled(true);
+                            if(echo!=null){echo.setEnabled(true);echoEnabled=echo.getEnabled();}
                         }
                     }catch(RuntimeException ignored){}
+                    echoCancellationActive=echoEnabled;
                     mic.startRecording();
+                    if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)
+                        throw new IllegalStateException();
                     while(!closed()&&!muted){
+                        if(openedForRoute!=routeGeneration()){reopen=true;break;}
                         int n=mic.read(block,0,block.length);
-                        if(n<=0)throw new IllegalStateException();
                         if(closed()||muted)break;
+                        if(n<=0){reopen=true;break;}
+                        if((n&1)!=0)n--;
+                        if(n<=0)continue;
+                        if(++stable>=10){failures=0;stable=0;}
+                        if(LiveAudioPolicy.suppressAssistantEcho(player.playbackRoute(),speaking,echoEnabled))continue;
                         if(!speaking || stage==USER)meter(block,0,n);
-                        if(socket.queueSize()>64000 || !socket.send(ByteString.of(block,0,n))){
+                        WebSocket ws=socket;
+                        if(ws==null){fail("连接已断开");return;}
+                        if(ws.queueSize()>64000 || !ws.send(ByteString.of(block,0,n))){
                             fail("网络拥堵，请重连");return;
                         }
                     }
+                }catch(RuntimeException bad){
+                    reopen=true;
                 }finally{
-                    if(echo!=null)echo.release();
-                    mic.release();
+                    echoCancellationActive=false;
+                    if(echo!=null)try{echo.release();}catch(RuntimeException ignored){}
+                    if(mic!=null)try{mic.release();}catch(RuntimeException ignored){}
+                }
+                if(closed())return;
+                if(reopen && !muted){
+                    stable=0;
+                    failures++;
+                    if(failures>3){fail("无法启动麦克风");return;}
+                    // Setup can fail transiently while an audio route is changing.
+                    // Retry on this worker, never on the WebSocket or UI thread.
+                    SystemClock.sleep(50L*failures);
                 }
             }
         }catch(InterruptedException stop){Thread.currentThread().interrupt();}

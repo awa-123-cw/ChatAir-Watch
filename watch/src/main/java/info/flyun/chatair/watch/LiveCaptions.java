@@ -19,7 +19,7 @@ final class LiveCaptions extends ScrollView implements CrownController.ScrollTar
     private ValueAnimator glide;
     private int destination;
     private int sequence;
-    private String previous="";
+    private String previous="",currentInput="";
     private void followTail(){
         if(!follow || tracking || !isAttachedToWindow())return;
         int last=Math.max(0,getChildAt(0).getHeight()-getHeight());
@@ -49,7 +49,8 @@ final class LiveCaptions extends ScrollView implements CrownController.ScrollTar
         setVerticalScrollBarEnabled(true);
         setVerticalFadingEdgeEnabled(true);setFadingEdgeLength(ui.px(6));
         setScrollBarSize(Math.max(2,ui.px(3)));
-        if(android.os.Build.VERSION.SDK_INT>=29)setVerticalScrollbarThumbDrawable(ui.bg(0xbb80dce5,3));
+        if(android.os.Build.VERSION.SDK_INT>=29)setVerticalScrollbarThumbDrawable(
+                ui.bg(0xbb000000|(ThemePalette.active.accent&0x00ffffff),3));
         setOverScrollMode(OVER_SCROLL_NEVER);
         setFillViewport(true);
         lines=ui.col();lines.setGravity(Gravity.CENTER);
@@ -73,8 +74,12 @@ final class LiveCaptions extends ScrollView implements CrownController.ScrollTar
     }
     void notice(String text){
         cancelGlide();anchor=null;
-        turns.clear();lines.removeAllViews();previous="";
+        turns.clear();lines.removeAllViews();previous="";currentInput="";
         follow=true;line(text,SOFT);requestLayout();
+    }
+    /** The current input turn may be the first event shown as a server revision. */
+    void inputTurn(String id){
+        if(id!=null && !id.isEmpty())currentInput="u/"+id;
     }
     void snapshot(boolean assistant,String id,String text,boolean revision){
         if(text==null||text.trim().isEmpty()){
@@ -85,7 +90,8 @@ final class LiveCaptions extends ScrollView implements CrownController.ScrollTar
             return;
         }
         String role=assistant?"a/":"u/";
-        String key=id.isEmpty()?(previous.startsWith(role)?previous:role+"local-"+(++sequence)):role+id;
+        String key=id.isEmpty()?(!assistant && !currentInput.isEmpty()?currentInput:
+                previous.startsWith(role)?previous:role+"local-"+(++sequence)):role+id;
         TextView row=turns.get(key);
         if(!follow && !tracking && anchor==null){
             for(int i=0;i<lines.getChildCount();i++){
@@ -96,7 +102,10 @@ final class LiveCaptions extends ScrollView implements CrownController.ScrollTar
             }
         }
         if(row==null){
-            if(revision)return;
+            // Assistant revisions only correct an interruption that was already shown.
+            // A current input revision may be its first event and must not disappear;
+            // a revision for an old expired input turn is ignored instead of reviving it.
+            if(revision && (assistant || !key.equals(currentInput)))return;
             if(turns.isEmpty())lines.removeAllViews();
             if(turns.size()>=12){
                 String first=turns.keySet().iterator().next();

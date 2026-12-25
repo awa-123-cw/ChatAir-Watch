@@ -28,6 +28,8 @@ final class OrbMaterial {
     private final int look;
     OrbMaterial(Resources resources,int look){
         this.look=look;base=read(resources,FIELDS[look]);film=read(resources,R.drawable.orb_film);
+        paint.setColorFilter(new android.graphics.PorterDuffColorFilter(ThemePalette.active.accent,
+                android.graphics.PorterDuff.Mode.SCREEN));
     }
     void draw(Canvas c,OrbFlow f,float open,float opacity){
         layer(c,f,open,base,false,Math.round(255*opacity));

@@ -342,6 +342,8 @@ public class WatchApiTest {
         assertNull(error);
         assertEquals("max",request.get("reasoning_effort").getAsString());
         assertEquals("enabled",request.getAsJsonObject("thinking").get("type").getAsString());
+        assertEquals("deepseek-v4-pro",request.get("model").getAsString());
+        assertEquals("/v1/chat/completions",path);
         assertTrue(request.get("max_tokens").getAsInt()>8192);
         assertEquals("简述",notes.toString());
         assertEquals("答",answer.toString());

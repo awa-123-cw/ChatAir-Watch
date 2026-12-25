@@ -39,7 +39,7 @@ final class PageMotion {
             this.route = route;
             strength=PageTrail.HOME.equals(route)?1:"工具箱".equals(route)||"studio".equals(route)
                     ||"picture".equals(route)||"通话动效".equals(route)?.72f:.32f;
-            setBackgroundColor(Color.BLACK);
+            setBackgroundColor(ThemePalette.active.background);
             setWillNotDraw(false);
         }
         @Override protected void onDraw(Canvas c){
@@ -233,7 +233,8 @@ final class PageMotion {
                 stage.getOverlay().add(flight.heading);
                 child.setOutlineProvider(this);
             }
-            animator.setDuration(direction != 0 ? 275 : linked ? (closing ? 405 : 495) : 315);
+            animator.setDuration(Math.round((direction != 0 ? 275 : linked ? (closing ? 405 : 495) : 315)
+                    *ThemePalette.active.motionScale));
             animator.setInterpolator(closing?new PathInterpolator(.34f,.02f,.24f,1):
                     new PathInterpolator(.23f,.03f,.16f,1));
             animator.addUpdateListener(a -> draw(a.getAnimatedFraction()));

@@ -4,6 +4,7 @@ import android.graphics.*;
 
 /** Screen-space, text-free scenery. A lens only sees this artwork, never a view snapshot. */
 final class GlassField {
+    private final ThemePalette theme;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final Rect bounds=new Rect();
     private final Bitmap light=Bitmap.createBitmap(GlassOptics.W,GlassOptics.H,Bitmap.Config.ARGB_8888);
@@ -37,28 +38,29 @@ final class GlassField {
         }
     }
 
-    GlassField(){
+    GlassField(ThemePalette theme){
+        this.theme=theme;
         Canvas c=new Canvas(light);
-        c.drawColor(Color.BLACK);
-        pool(c,318,314,219,0xff155164);
-        pool(c,48,395,177,0xff135766);
-        pool(c,341,42,132,0xff0b3343);
-        pool(c,-32,178,108,0xff0d4251);
+        c.drawColor(theme.background);
+        pool(c,318,314,219,theme.backdrop);
+        pool(c,48,395,177,theme.waveDark);
+        pool(c,341,42,132,theme.panel);
+        pool(c,-32,178,108,theme.waveB);
         // Long, tapered folds run across the silhouettes. Keep the space behind the wave quiet.
-        fold(c, -44,314, 87,197, 168,532, 275,428, 356,350, 389,355, 432,368, 48, .62f);
-        fold(c, -48,433, 123,523, 184,273, 316,295, 379,305, 401,372, 423,426, -43, .91f);
-        fold(c, -53,348, 84,430, 90,240, 224,290, 320,326, 308,483, 421,452, 34, .87f);
-        fold(c, 182,-61, 307,-23, 308,99, 367,39, 383,18, 389,7, 413,0, 28, .36f);
-        fold(c, -83,220, -19,290, 20,156, 86,190, 118,206, 119,238, 142,239, -19, .16f);
+        fold(c, -44,314, 87,197, 168,532, 275,428, 356,350, 389,355, 432,368, 48, .62f,theme.accent);
+        fold(c, -48,433, 123,523, 184,273, 316,295, 379,305, 401,372, 423,426, -43, .91f,theme.waveA);
+        fold(c, -53,348, 84,430, 90,240, 224,290, 320,326, 308,483, 421,452, 34, .87f,theme.waveLight);
+        fold(c, 182,-61, 307,-23, 308,99, 367,39, 383,18, 389,7, 413,0, 28, .36f,theme.waveB);
+        fold(c, -83,220, -19,290, 20,156, 86,190, 118,206, 119,238, 142,239, -19, .16f,theme.soft);
         paint.setStyle(Paint.Style.FILL);paint.setAlpha(255);paint.setShader(null);
         light.getPixels(colors,0,GlassOptics.W,0,0,GlassOptics.W,GlassOptics.H);
     }
     private void fold(Canvas c,float x,float y,float a,float b,float d,float e,float f,float g,
-                      float i,float j,float k,float l,float m,float n,float width,float strength){
+                      float i,float j,float k,float l,float m,float n,float width,float strength,int accent){
         Path p=new Path();
         paint.setStyle(Paint.Style.STROKE);
-        paint.setShader(new LinearGradient(x,y,m,n,new int[]{0x0029acc8,0xff78efff,0x792cabc9,
-                0xffaafaff,0x8023a5c7,0x0021c1d0},new float[]{0,.22f,.43f,.68f,.85f,1},Shader.TileMode.CLAMP));
+        paint.setShader(new LinearGradient(x,y,m,n,new int[]{0x00000000,accent,0x792cabc9,
+                theme.waveLight,0x8023a5c7,0x00000000},new float[]{0,.22f,.43f,.68f,.85f,1},Shader.TileMode.CLAMP));
         // A soft foot, a narrow ridge and a fainter second caustic. Baked once per activity.
         for(int layer=28;layer>=0;layer--){
             float t=layer/28f,shift=t*width;

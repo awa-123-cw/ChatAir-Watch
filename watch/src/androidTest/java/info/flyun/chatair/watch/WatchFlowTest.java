@@ -88,6 +88,10 @@ final class WatchFlowTest {
                 sessionFlow();
                 return;
             }
+            if ("sessionModel".equals(flow)) {
+                sessionModelFlow();
+                return;
+            }
             if ("examples".equals(flow)) {
                 examples();
                 return;
@@ -125,7 +129,8 @@ final class WatchFlowTest {
 
     private void featureChecks(String flow)throws Exception{
         WatchStore db=activity.db;
-        check(android.os.Build.MODEL.contains("sdk_")||android.os.Build.FINGERPRINT.contains("generic"),"emulator only");
+        if(!"live".equals(flow))
+            check(android.os.Build.MODEL.contains("sdk_")||android.os.Build.FINGERPRINT.contains("generic"),"emulator only");
         check(db.prefs.getAll().isEmpty()&&db.chats.count()==0,"requires empty fixture profile");
         db.configure("openai",URL,"watch-local-test","mock-only",false);
         db.configure("live","http://127.0.0.1:18872/v1","moss-live-1.1","mock-only",false);
@@ -318,10 +323,12 @@ final class WatchFlowTest {
         }
         if("live".equals(flow)){
             click("实时通话");waitTitle("正在聆听");waitTitle("正在回答");waitTitle("正在聆听");
+            await("revised input transcript",3500,()->hasText("我  今天海边有雾吗？从这里能看到远处的灯塔和渔船吗？"));
+            await("assistant transcript",5000,()->hasContaining("助手  雾正在散，能看见灯塔了。"));
             click("静音");waitTitle("已静音");click("取消静音");
-            click("挂断");await("return to wave",4000,()->activity.art.moving());
+            click("挂断");await("return to wave",4000,()->homeWaveReady());
             click("实时通话");waitTitle("正在回答");click("通话光球，轻触打断回答");waitTitle("正在聆听");
-            click("挂断");await("second return",4000,()->activity.art.moving());
+            click("挂断");await("second return",4000,()->homeWaveReady());
             results.putString("stream","\nPASS duplex PCM, mute, unmute, interrupt, close and wave resume");return;
         }
         click("设置");click("服务与模型 openai");click(WatchStore.TITLES[0]+" 当前");
@@ -437,6 +444,11 @@ final class WatchFlowTest {
             stack.snapshot(false,"1","已经过期的内容",true);
             check(lines.getChildCount()==12,"caption history cap");return null;
         });
+        ui(()->{stack.inputTurn("rev-new");stack.snapshot(false,"rev-new","修订先到",true);return null;});
+        await("first-event input revision",1200,()->hasText("我  修订先到"));
+        ui(()->{stack.snapshot(false,"rev-old","旧修订",true);return null;});
+        SystemClock.sleep(120);
+        check(ui(()->!hasText("我  旧修订")),"old input revision revived");
         click("挂断");await("end",3200,()->activity.art.moving());
         results.putString("stream","\nPASS 3 styles, reverse interruption, large captions, corrections, follow, rotary reading, history cap");
     }
@@ -548,6 +560,8 @@ final class WatchFlowTest {
         Intent intent = new Intent(runner.getTargetContext(), MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         activity = (MainActivity) runner.startActivitySync(intent);
+        runner.runOnMainSync(()->activity.getWindow().addFlags(
+                android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
     }
 
     private void close() throws Exception {
@@ -1035,6 +1049,122 @@ final class WatchFlowTest {
         results.putString("stream","\nPASS conversation UI "+results);
     }
 
+    private void sessionModelFlow() throws Exception {
+        WatchStore db=activity.db;
+        check(db.prefs.getAll().isEmpty() && db.chats.count()==0,"requires empty fixture profile");
+        db.configure("deepseek",URL,"deepseek-v4.1-flash","mock-only",false);
+        db.configure("openai",URL,"watch-local-test","mock-only",false);
+        check("openai".equals(db.provider())&&"watch-local-test".equals(db.model("openai"))
+                &&"deepseek-v4.1-flash".equals(db.model("deepseek")),"global defaults");
+        seed(db.chats,"legacy","数学","旧问题","旧回答");
+        settled(PageTrail.HOME);
+        click("会话");
+        await("legacy global model tag",4000,()->activity.root.route.equals(PageTrail.CHATS)
+                &&hasDescription("本会话模型 全局 · watch-local-test"));
+        click("返回");settled(PageTrail.HOME);
+
+        click("打字提问");
+        check(ui(()->!hasText("本会话模型")),"thread model picker leaked onto new chat page");
+        ui(()->{editor().setText("第一次提问");activity.hideKeyboard();return null;});
+        click("发送");
+        awaitAnswerFinished();
+        ChatHistory.Chat first=db.chats.list(0,1).get(0);
+        check(!"legacy".equals(first.thread),"new conversation missing");
+        String thread=first.thread;
+        check(first.modelProvider.isEmpty()&&first.modelName.isEmpty(),"new thread did not inherit global model");
+        check("openai".equals(db.provider())&&"watch-local-test".equals(db.model("openai"))
+                &&"deepseek-v4.1-flash".equals(db.model("deepseek")),"global model changed");
+        check(db.chats.chat("legacy").modelProvider.isEmpty(),"legacy inherited flag changed");
+        java.util.List<WatchStore.Turn> saved=db.chats.messages(thread,0,1);
+        check(saved.size()==1&&saved.get(0).body.contains("求解完成"),"first answer missing");
+        long firstTurnId=saved.get(0).id;
+
+        check(ui(()->hasDescription("重新回答最新问题")),"latest question retry is not on chat page");
+        click("会话记录");waitTitle("第一次提问");
+        click("管理会话");waitTitle("管理会话");
+        check(ui(()->hasText("本会话模型")),"thread model picker is not in manage screen");
+        click("本会话模型 全局 · watch-local-test");waitTitle("本会话模型");
+        click("DeepSeek · deepseek-v4.1-flash");waitTitle("管理会话");
+        click("返回");
+        await("chat page reopened",4000,()->activity.root.route.startsWith("thread/"));
+        check("deepseek".equals(db.chats.chat(thread).modelProvider)
+                &&"deepseek-v4.1-flash".equals(db.chats.chat(thread).modelName),"thread model not persisted");
+        check(ui(()->hasDescription("重新回答最新问题")),"retry control missing after model selection");
+        click("重新回答最新问题");
+        awaitAnswerFinished();
+        check(db.chats.chat(thread).turns==1,"retry created a duplicate turn");
+        saved=db.chats.messages(thread,0,1);
+        check(saved.size()==1&&saved.get(0).id==firstTurnId,"retry replaced a different turn");
+        check(ui(()->activity.formula!=null&&find(activity.formula,v->v instanceof TextView
+                &&((TextView)v).getText().toString().contains("第一次提问"))!=null),
+                "retried turn disappeared from the open chat");
+
+        ui(()->{editor().setText("第二次提问");activity.hideKeyboard();return null;});
+        click("发送");
+        awaitAnswerFinished();
+        check(db.chats.chat(thread).turns==2,"follow-up not saved");
+        saved=db.chats.messages(thread,0,1);
+        check(saved.get(0).body.contains("验算"),"follow-up did not include prior context");
+
+        click("管理会话");waitTitle("管理会话");
+        check(ui(()->!hasDescription("重置上下文")&&!hasDescription("撤回上下文重置")),
+                "context controls are still in manage screen");
+        click("返回");
+        await("chat page context control",4000,()->hasDescription("重置上下文"));
+        click("重置上下文");
+        await("context reset",4000,()->activity.db.chats.chat(thread).contextStart>0);
+        check(ui(()->hasText("上下文已重置 · 历史保留")),"reset state not shown in chat page");
+        check(db.chats.chat(thread).turns==2&&db.chats.messages(thread,0,10).size()==2,
+                "history deleted by reset");
+        check(db.chats.context("legacy",6).size()==2,"reset leaked to another thread");
+
+        click("撤回上下文重置");
+        await("context reset undo",4000,()->activity.db.chats.chat(thread).contextStart==0
+                &&activity.db.chats.chat(thread).contextUndo==-1);
+        check(ui(()->hasText("上下文带入最近对话")),"undo state not shown in chat page");
+        click("重置上下文");
+        await("context reset reapplied",4000,()->activity.db.chats.chat(thread).contextStart>0);
+
+        check(ui(()->find(activity.root,v->v instanceof EditText)!=null),"chat editor disappeared after context reset");
+        ui(()->{editor().setText("第三次提问");activity.hideKeyboard();return null;});
+        click("发送");
+        awaitAnswerFinished();
+        check(db.chats.chat(thread).turns==3,"post-reset turn not saved");
+        saved=db.chats.messages(thread,0,1);
+        check(saved.get(0).body.contains("求解完成"),"reset context was not applied");
+        check(db.chats.context(thread,6).size()==2,"post-reset context size");
+        check(db.chats.messages(thread,0,10).size()==3,"reset lost earlier history");
+
+        close();launch();
+        db=activity.db;
+        check("deepseek".equals(db.chats.chat(thread).modelProvider)&&db.chats.chat(thread).contextStart>0,
+                "restart lost session settings");
+        click("会话");
+        await("custom model tag after restart",4000,()->activity.root.route.equals(PageTrail.CHATS)
+                &&hasDescription("本会话模型 DeepSeek · deepseek-v4.1-flash"));
+        click("第一次提问");
+        waitTitle("第一次提问");
+        click("管理会话");waitTitle("管理会话");
+        check(ui(()->hasDescription("本会话模型 DeepSeek · deepseek-v4.1-flash")),"restart model state");
+        click("返回");
+        await("chat page after manage",4000,()->activity.root.route.startsWith("thread/")
+                &&hasDescription("撤回上下文重置"));
+        check(ui(()->hasText("上下文已重置 · 历史保留")
+                &&hasDescription("撤回上下文重置")),"restart context reset and undo controls");
+        click("返回");
+        results.putBoolean("threadModel",true);
+        results.putBoolean("globalUnchanged",true);
+        results.putBoolean("modelIsolated",true);
+        results.putBoolean("resetContext",true);
+        results.putString("stream","\nPASS per-thread model and context reset "+results);
+    }
+
+    private void awaitAnswerFinished() throws Exception {
+        await("answer finished",20000,()->activity.formula!=null
+                &&find(activity.root,v->"发送".equals(v.getContentDescription())&&v.isShown())!=null);
+        ChatHistory.IO.submit(()->{}).get(5,TimeUnit.SECONDS);
+    }
+
     // Optional offline demonstration for a dedicated, empty emulator. Never seed a real profile.
     private void examples() throws Exception {
         ChatHistory h=activity.db.chats;
@@ -1128,6 +1258,21 @@ final class WatchFlowTest {
     private boolean hasText(String title) {
         return find(activity.root, v -> v instanceof TextView
                 && title.contentEquals(((TextView) v).getText())) != null;
+    }
+
+    private boolean homeWaveReady() {
+        return PageTrail.HOME.equals(activity.root.route) && activity.art != null && activity.art.isShown()
+                && find(activity.root, v -> "挂断".equals(v.getContentDescription())) == null;
+    }
+
+    private boolean hasContaining(String text) {
+        return find(activity.root, v -> v instanceof TextView
+                && ((TextView) v).getText().toString().contains(text)) != null;
+    }
+
+    private boolean hasDescription(String description) {
+        return find(activity.root, v -> v.getContentDescription()!=null
+                && description.contentEquals(v.getContentDescription())) != null;
     }
 
     private EditText editor() {

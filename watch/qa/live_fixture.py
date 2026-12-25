@@ -1,4 +1,4 @@
-"""Run with Python 3.10+, websockets 15+ on a dedicated emulator via adb reverse."""
+"""Run with Python 3.10+, websockets 15+, and adb reverse on an isolated emulator or QA watch package."""
 import asyncio
 import json
 import math
@@ -36,6 +36,7 @@ def voices(connection, request):
 async def call(ws):
     assert ws.request.path == '/v1/realtime?model=moss-live-1.1'
     assert ws.request.headers.get('Authorization') == 'Bearer mock-only'
+    print('PASS websocket connected', flush=True)
 
     async def notify(action, **fields):
         await ws.send(json.dumps(dict(action=action, data=fields)))
@@ -60,6 +61,7 @@ async def call(ws):
     assert config['output_audio'] == dict(format='pcm16', sample_rate=16000)
     assert config['playback'] == 'client'
     await notify('media.configured', error='', output_audio=dict(format='pcm16', sample_rate=16000, channels=1))
+    print('PASS media configured', flush=True)
     ids = dict(run_id='r1', turn_id='t1')
     blocks = 0
     acks = 0
@@ -68,6 +70,8 @@ async def call(ws):
             if isinstance(event, bytes):
                 assert len(event) == 640
                 blocks += 1
+                if blocks in (1, 30, 78, 114):
+                    print('mic blocks', blocks, flush=True)
                 if voice == 'mock-level':
                     if blocks == 15:
                         await notify('response.audio.started', **ids)

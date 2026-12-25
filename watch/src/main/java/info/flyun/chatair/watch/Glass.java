@@ -35,20 +35,31 @@ final class Glass extends Drawable {
         this.ui=ui;this.tint=tint;this.radius=ui.px(radius);
         edge=Math.max(1,ui.px(1.3f));
         primary=tint==ACCENT;
-        hot=tint==0xffb73641;
+        hot=tint==ThemePalette.active.rose;
         lens=radius>=32||primary||tint==SELECTED||tint==TRACK;
         if(!lens){lip=coat=caustic=shine=null;return;}
-        int[] tones=primary?new int[]{0xc7b9faff,0xaa79edfb,0xa458ddec,0xbb91f4ff}:
-                hot?new int[]{0xe6ee6965,0xead23247,0xeaae2838,0xe9e95556}:
-                tint==TRACK?new int[]{0xc2399aa7,0xbd246576,0xbf206571,0xb238949e}:
-                tint==SELECTED?new int[]{0x7744afbc,0x75123f4a,0x890a3743,0x5333899a}:
-                new int[]{0x6144616d,0x6b101e26,0x8607161f,0x5634464f};
+        ThemePalette theme=ThemePalette.active;
+        int[] tones=primary?new int[]{0xc7000000|(theme.accent&0x00ffffff),
+                0xaa000000|(theme.waveA&0x00ffffff),0xa4000000|(theme.waveB&0x00ffffff),
+                0xbb000000|(theme.waveLight&0x00ffffff)}:
+                hot?new int[]{0xe6000000|(theme.rose&0x00ffffff),0xea000000|(theme.rose&0x00ffffff),
+                        0xea000000|(theme.accent&0x00ffffff),0xe9000000|(theme.rose&0x00ffffff)}:
+                tint==TRACK?new int[]{0xc2000000|(theme.track&0x00ffffff),0xbd000000|(theme.accent&0x00ffffff),
+                        0xbf000000|(theme.waveA&0x00ffffff),0xb2000000|(theme.track&0x00ffffff)}:
+                tint==SELECTED?new int[]{0x77000000|(theme.accent&0x00ffffff),
+                        0x75000000|(theme.selected&0x00ffffff),0x89000000|(theme.accent&0x00ffffff),
+                        0x53000000|(theme.waveB&0x00ffffff)}:
+                new int[]{0x61000000|(theme.panel&0x00ffffff),0x6b000000|(theme.panel2&0x00ffffff),
+                        0x86000000|(theme.background&0x00ffffff),0x56000000|(theme.panel&0x00ffffff)};
         coat=new LinearGradient(0,0,.09f,1,tones,new float[]{0,.26f,.76f,1},Shader.TileMode.CLAMP);
-        lip=new SweepGradient(0,0,new int[]{0x4689cee4,0xd4ddffff,0x1665b9c4,0x207ec6d6,
-                0xf2f1ffff,0x536ec7d2,0x1a69c6d4,0x4689cee4},
+        lip=new SweepGradient(0,0,new int[]{0x46000000|(theme.waveA&0x00ffffff),0xd4ffffff,
+                0x16000000|(theme.waveB&0x00ffffff),0x20000000|(theme.waveLight&0x00ffffff),
+                0xf2ffffff,0x53000000|(theme.waveA&0x00ffffff),
+                0x1a000000|(theme.waveB&0x00ffffff),0x46000000|(theme.waveA&0x00ffffff)},
                 new float[]{0,.121f,.31f,.465f,.595f,.718f,.866f,1});
-        caustic=new RadialGradient(0,0,1,new int[]{0x75cbfaff,0x3582e4fc,0x0029c1e2},null,Shader.TileMode.CLAMP);
-        shine=new RadialGradient(0,0,1,0xafffffff,0x00e1ffff,Shader.TileMode.CLAMP);
+        caustic=new RadialGradient(0,0,1,new int[]{0x75ffffff,0x35000000|(theme.accent&0x00ffffff),
+                0x00000000|(theme.accent&0x00ffffff)},null,Shader.TileMode.CLAMP);
+        shine=new RadialGradient(0,0,1,0xafffffff,0x00000000|(theme.waveLight&0x00ffffff),Shader.TileMode.CLAMP);
     }
     static Drawable surface(WatchUi ui,int tint,int radius){
         return tint==0?ui.bg(0,radius):new Glass(ui,tint,radius);
@@ -129,7 +140,7 @@ final class Glass extends Drawable {
         paint.setStyle(Paint.Style.FILL);paint.setShader(null);paint.setColor(tint);paint.setAlpha(alpha);
         c.drawRoundRect(0,0,w,h,r,r,paint);
         if(pressure>0){
-            paint.setColor(0xffaffaff);paint.setAlpha((int)(pressure*alpha*.17f));
+            paint.setColor(ThemePalette.active.waveLight);paint.setAlpha((int)(pressure*alpha*.17f));
             c.drawRoundRect(0,0,w,h,r,r,paint);
         }
         if(outlined)border(c,w,h,r);
@@ -232,9 +243,9 @@ final class Glass extends Drawable {
         caustic.setLocalMatrix(matrix);
         paint.setShader(caustic);paint.setAlpha(alpha);c.drawRect(box,paint);
         paint.setShader(null);paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(edge*7f);paint.setColor(0xff01161d);paint.setAlpha((int)(alpha*(primary?.08f:.13f)));
+        paint.setStrokeWidth(edge*7f);paint.setColor(ThemePalette.active.orbDark);paint.setAlpha((int)(alpha*(primary?.08f:.13f)));
         c.drawRoundRect(box,r,r,paint);
-        paint.setStrokeWidth(edge*2.7f);paint.setColor(0xffc6fdff);paint.setAlpha((int)(alpha*.14f));
+        paint.setStrokeWidth(edge*2.7f);paint.setColor(ThemePalette.active.waveLight);paint.setAlpha((int)(alpha*.14f));
         c.drawRoundRect(box,r,r,paint);c.restoreToCount(saved);
         matrix.setRotate(pressure*(fingerX-.5f)*54);matrix.postTranslate(w/2,h/2);lip.setLocalMatrix(matrix);
         paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(edge);paint.setShader(lip);

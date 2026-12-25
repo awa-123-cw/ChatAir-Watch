@@ -4,6 +4,15 @@ import static info.flyun.chatair.watch.Orbit.*;
 
 /** Continuous call animation. Sound bends the inner currents more quickly than the shell. */
 final class OrbFlow {
+    static float connectionScale(float progress){
+        float p=Math.max(0,Math.min(1,progress));
+        return .48f+.52f*(1-(float)Math.exp(-6*p)*(float)Math.cos(9*p));
+    }
+    static float responseScale(float answer){return responseScale(answer,ThemePalette.active.answerSqueeze);}
+    static float responseScale(float answer,float squeeze){
+        return 1-.11f*squeeze*Math.max(0,Math.min(1,answer));
+    }
+
     float phase=.37f, tide=.37f, energy, swell;
 
     float input,thinking,answer,quiet;

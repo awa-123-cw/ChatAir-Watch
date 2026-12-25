@@ -80,8 +80,8 @@ class TestServer(BaseHTTPRequestHandler):
                 return self.send_error(400)
             body = json.loads(self.rfile.read(size))
             turns = body['messages']
-            assert body['model'] in ('watch-local-test','deepseek-flash') and body['stream']
-            if body['model']=='deepseek-flash':
+            assert body['model'] in ('watch-local-test','deepseek-flash','deepseek-v4.1-flash') and body['stream']
+            if body['model'] in ('deepseek-flash','deepseek-v4.1-flash'):
                 assert body['thinking']['type']=='enabled' and body['reasoning_effort']=='max'
                 assert body['max_tokens']>8192
             assert all('检验依据' not in item['content'] for item in turns)

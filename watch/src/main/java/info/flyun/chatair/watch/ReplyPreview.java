@@ -10,8 +10,8 @@ import android.widget.TextView;
 final class ReplyPreview {
     private final TextView view;
     private final MainActivity ui;
-    private final ForegroundColorSpan fresh=new ForegroundColorSpan(0xff85cad5);
-    private final ForegroundColorSpan settling=new ForegroundColorSpan(0xffc9ebef);
+    private final ForegroundColorSpan fresh=new ForegroundColorSpan(ThemePalette.active.accent);
+    private final ForegroundColorSpan settling=new ForegroundColorSpan(ThemePalette.active.soft);
     private final Runnable clearTint=this::clearTint;
     private final FormulaText.Stream formulas=new FormulaText.Stream();
     private String raw="";

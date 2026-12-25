@@ -27,6 +27,9 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+        debug {
+            if (project.hasProperty('qaSuffix')) applicationIdSuffix project.property('qaSuffix')
+        }
         preview {
             initWith release
             signingConfig signingConfigs.debug

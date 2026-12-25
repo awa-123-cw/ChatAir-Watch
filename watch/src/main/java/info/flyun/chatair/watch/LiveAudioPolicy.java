@@ -1,0 +1,133 @@
+package info.flyun.chatair.watch;
+
+import java.util.List;
+
+/** Pure routing decisions shared by the live audio setup and regression tests. */
+final class LiveAudioPolicy {
+    enum Type { BUILTIN_SPEAKER, BUILTIN_MIC, WIRED_HEADSET, WIRED_HEADPHONES,
+        BLUETOOTH_SCO, BLUETOOTH_A2DP, BLE_HEADSET, USB_HEADSET, USB_DEVICE,
+        HEARING_AID, BLE_SPEAKER, OTHER }
+    enum PlaybackRoute { UNKNOWN, SPEAKER, EXTERNAL, MIXED }
+    static final class RouteDevice {
+        final Type type;
+        final String address;
+        final int id;
+        RouteDevice(Type type, String address) { this(type, address, -1); }
+        RouteDevice(Type type, String address, int id) {
+            this.type = type; this.address = address == null ? "" : address; this.id = id;
+        }
+    }
+    private LiveAudioPolicy() {}
+
+    static RouteDevice chooseOutput(List<RouteDevice> devices, boolean communication) {
+        RouteDevice wired = null, headphones = null, usb = null, sco = null, a2dp = null;
+        RouteDevice bleHeadset = null, hearingAid = null, speaker = null, external = null;
+        for (RouteDevice device : devices) {
+            if (device == null) continue;
+            if (device.type == Type.WIRED_HEADSET && wired == null) wired = device;
+            else if (device.type == Type.WIRED_HEADPHONES && headphones == null) headphones = device;
+            else if (device.type == Type.USB_HEADSET && wired == null) wired = device;
+            else if (device.type == Type.USB_DEVICE && usb == null) usb = device;
+            else if (device.type == Type.BLUETOOTH_SCO && sco == null) sco = device;
+            else if (device.type == Type.BLUETOOTH_A2DP && a2dp == null) a2dp = device;
+            else if (device.type == Type.BLE_HEADSET && bleHeadset == null) bleHeadset = device;
+            else if (device.type == Type.HEARING_AID && hearingAid == null) hearingAid = device;
+            else if (device.type == Type.BUILTIN_SPEAKER && speaker == null) speaker = device;
+            else if (isExternal(device.type) && external == null) external = device;
+        }
+        if (communication) {
+            if (sco != null) return sco;
+            if (bleHeadset != null) return bleHeadset;
+            if (wired != null) return wired;
+            if (usb != null) return usb;
+            if (hearingAid != null) return hearingAid;
+            return external != null ? external : speaker;
+        }
+        if (wired != null) return wired;
+        if (headphones != null) return headphones;
+        if (usb != null) return usb;
+        if (a2dp != null) return a2dp;
+        if (hearingAid != null) return hearingAid;
+        if (bleHeadset != null) return bleHeadset;
+        if (sco != null) return sco;
+        return external != null ? external : speaker;
+    }
+
+    static RouteDevice chooseOutput(List<RouteDevice> devices, boolean communication, int preferredId) {
+        if (preferredId >= 0) {
+            for (RouteDevice device : devices)
+                if (device != null && device.id == preferredId) return device;
+        }
+        return chooseOutput(devices, communication);
+    }
+
+    static RouteDevice chooseMediaOutput(List<RouteDevice> outputs, int preferredId) {
+        return chooseOutput(outputs, false, preferredId);
+    }
+
+    static RouteDevice chooseCommunicationOutput(List<RouteDevice> devices, int preferredId) {
+        return chooseOutput(devices, true, preferredId);
+    }
+
+    static RouteDevice chooseInput(RouteDevice selectedOutput, List<RouteDevice> inputs) {
+        if (selectedOutput != null) {
+            for (RouteDevice input : inputs) {
+                if (matchesInput(selectedOutput, input)) return input;
+            }
+        }
+        for (RouteDevice input : inputs)
+            if (input != null && input.type == Type.BUILTIN_MIC) return input;
+        return inputs.isEmpty() ? null : inputs.get(0);
+    }
+
+    static boolean suppressAssistantEcho(boolean speakerOutput, boolean speaking, boolean echoCancelerEnabled) {
+        return speakerOutput && speaking && !echoCancelerEnabled;
+    }
+
+    static boolean suppressAssistantEcho(PlaybackRoute route, boolean speaking, boolean echoCancelerEnabled) {
+        return route != PlaybackRoute.EXTERNAL && speaking && !echoCancelerEnabled;
+    }
+
+    static PlaybackRoute playbackRoute(List<Type> devices) {
+        if (devices == null || devices.isEmpty()) return PlaybackRoute.UNKNOWN;
+        boolean speaker = false, external = false, unknown = false;
+        for (Type type : devices) {
+            if (type == Type.BUILTIN_SPEAKER) speaker = true;
+            else if (isExternal(type)) external = true;
+            else unknown = true;
+        }
+        if (speaker && (external || unknown)) return PlaybackRoute.MIXED;
+        if (speaker) return PlaybackRoute.SPEAKER;
+        if (external && !unknown) return PlaybackRoute.EXTERNAL;
+        return PlaybackRoute.UNKNOWN;
+    }
+
+    static PlaybackRoute playbackRoute(Type device) {
+        if (device == Type.BUILTIN_SPEAKER) return PlaybackRoute.SPEAKER;
+        return isExternal(device) ? PlaybackRoute.EXTERNAL : PlaybackRoute.UNKNOWN;
+    }
+
+    static boolean matchesInput(RouteDevice expected, RouteDevice actual) {
+        if (expected == null || actual == null) return false;
+        if (expected.id >= 0 && expected.id == actual.id) return true;
+        if (!sameRouteType(expected.type, actual.type)) return false;
+        return expected.address.isEmpty() || actual.address.isEmpty()
+                || expected.address.equals(actual.address);
+    }
+
+    private static boolean sameRouteType(Type output, Type input) {
+        if (output == input) return true;
+        if ((output == Type.USB_DEVICE || output == Type.USB_HEADSET)
+                && (input == Type.USB_DEVICE || input == Type.USB_HEADSET)) return true;
+        return isBluetooth(output) && (input == Type.BLUETOOTH_SCO || input == Type.BLE_HEADSET);
+    }
+
+    private static boolean isBluetooth(Type type) {
+        return type == Type.BLUETOOTH_SCO || type == Type.BLUETOOTH_A2DP
+                || type == Type.BLE_HEADSET || type == Type.BLE_SPEAKER;
+    }
+
+    static boolean isExternal(Type type) {
+        return type != Type.BUILTIN_SPEAKER && type != Type.BUILTIN_MIC && type != Type.OTHER;
+    }
+}

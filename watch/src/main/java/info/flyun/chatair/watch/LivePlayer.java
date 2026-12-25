@@ -41,10 +41,10 @@ final class LivePlayer extends Thread {
     private final AudioTrack.OnRoutingChangedListener changes=device->{
         if(isAlive() && !isInterrupted())trackRoute(device);
     };
-    private static final int UNKNOWN=0,SPEAKER=1,EXTERNAL=2;
-    private volatile int route=UNKNOWN;
-    boolean speakerRoute(){return route==SPEAKER;}
-    boolean externalRoute(){return route==EXTERNAL;}
+    private volatile LiveAudioPolicy.PlaybackRoute route=LiveAudioPolicy.PlaybackRoute.UNKNOWN;
+    boolean speakerRoute(){return route==LiveAudioPolicy.PlaybackRoute.SPEAKER;}
+    boolean externalRoute(){return route==LiveAudioPolicy.PlaybackRoute.EXTERNAL;}
+    LiveAudioPolicy.PlaybackRoute playbackRoute(){return route;}
     private long written;
     private AudioTrack track;
     LivePlayer(MossLive call){super("WatchSpeaker");this.call=call;}
@@ -95,13 +95,15 @@ final class LivePlayer extends Thread {
         try{
             if(android.os.Build.VERSION.SDK_INT>=36){
                 java.util.List<AudioDeviceInfo> outputs=device.getRoutedDevices();
-                if(outputs.size()!=1){route=outputs.isEmpty()?UNKNOWN:EXTERNAL;return;}
-                route=outputs.get(0).getType()==AudioDeviceInfo.TYPE_BUILTIN_SPEAKER?SPEAKER:EXTERNAL;
+                java.util.ArrayList<LiveAudioPolicy.Type> types=new java.util.ArrayList<>();
+                for(AudioDeviceInfo output:outputs)types.add(CallOutput.routeType(output));
+                route=LiveAudioPolicy.playbackRoute(types);
             }else{
                 AudioDeviceInfo active=device.getRoutedDevice();
-                route=active==null?UNKNOWN:active.getType()==AudioDeviceInfo.TYPE_BUILTIN_SPEAKER?SPEAKER:EXTERNAL;
+                route=active==null?LiveAudioPolicy.PlaybackRoute.UNKNOWN
+                        :LiveAudioPolicy.playbackRoute(CallOutput.routeType(active));
             }
-        }catch(RuntimeException unavailable){route=UNKNOWN;}
+        }catch(RuntimeException unavailable){route=LiveAudioPolicy.PlaybackRoute.UNKNOWN;}
     }
     // Audio policy can reject a new communication track while it is changing routes.
     // Only retry local setup, before recording or writing any PCM. Keep the call route.
@@ -115,6 +117,10 @@ final class LivePlayer extends Thread {
             try{
                 track=new AudioTrack.Builder().setAudioAttributes(voice).setAudioFormat(format)
                         .setBufferSizeInBytes(Math.max(4800,AudioTrack.getMinBufferSize(16000,channel,pcm))).build();
+                AudioDeviceInfo preferred=call.preferredOutput();
+                if(preferred!=null && android.os.Build.VERSION.SDK_INT>=23){
+                    try{track.setPreferredDevice(preferred);}catch(RuntimeException ignored){}
+                }
                 track.play();
                 trackRoute(track);
                 track.addOnRoutingChangedListener(changes,new android.os.Handler(android.os.Looper.getMainLooper()));
@@ -133,6 +139,11 @@ final class LivePlayer extends Thread {
             if(call.closed())return;
             call.speakerReady();
             while(!call.closed()){
+                AudioDeviceInfo preferred=call.preferredOutput();
+                if(preferred!=null && android.os.Build.VERSION.SDK_INT>=23
+                        && track.getPreferredDevice()!=preferred){
+                    try{track.setPreferredDevice(preferred);}catch(RuntimeException ignored){}
+                }
                 long head=track.getPlaybackHeadPosition()&0xffffffffL;
                 boolean duck=call.ducking();
                 float scale=duck?.25f:1f;

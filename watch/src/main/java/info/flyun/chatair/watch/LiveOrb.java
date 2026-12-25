@@ -1,8 +1,10 @@
 package info.flyun.chatair.watch;
 
+import android.animation.*;
 import android.graphics.*;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.animation.LinearInterpolator;
 import static info.flyun.chatair.watch.Orbit.*;
 
 /** Draw the same ribbon surface all the way into the sphere, in window coordinates. */
@@ -23,36 +25,47 @@ final class LiveOrb extends View {
     private static final int STEPS=64;
     private final float[] xs=new float[STEPS+1],ys=new float[STEPS+1],zs=new float[STEPS+1];
     private final float[] dx=new float[STEPS+1],dy=new float[STEPS+1];
-    private final Shader threads=new LinearGradient(-92,-61,73,87,
-            new int[]{0xff49c1da,0xffcefcff,0xff5ae2ef,0xffffffff,0xff35bed1},null,Shader.TileMode.CLAMP);
-    private final Shader seed=new RadialGradient(0,0,1,new int[]{
-            0xffe2ffff,0xf178f4ff,0xd52ccee7,0x902180a7,0x001589a7},
-            new float[]{0,.17f,.45f,.78f,1},Shader.TileMode.CLAMP);
+    private final Shader threads,seed;
     private final int style;
     private final boolean preview;
-    private final Shader glass=new RadialGradient(-31,-49,153,
-            new int[]{0xff8aeef5,0xff1ba2b9,0xff075168,0xff021b2b,0xff063143,0xff56deef},
-            new float[]{0,.25f,.46f,.75f,.90f,1},Shader.TileMode.CLAMP);
-    private final Shader halo=new RadialGradient(0,0,138,new int[]{0x001d98ae,0x461fb3db,0x00008dba},
-            new float[]{.31f,.65f,1},Shader.TileMode.CLAMP);
-    private final Shader caustic=new RadialGradient(0,0,1,new int[]{
-            0xe1caffff,0xa844edfc,0x4838cae9,0x0023bde6},new float[]{0,.21f,.56f,1},Shader.TileMode.CLAMP);
-    private final Shader edge=new RadialGradient(0,0,100,new int[]{
-            0x00021d33,0x17011b3c,0x58001e33,0x402888a8,0x967af8ff,0x00b9ffff},
-            new float[]{.48f,.73f,.886f,.94f,.978f,1},Shader.TileMode.CLAMP);
-    private final Shader rim=new SweepGradient(0,0,new int[]{0x0073feff,0xca8affff,0x0929bddb,
-            0x00168bbd,0x00f4ffff,0xffe8ffff,0x807bffff,0x0073feff},
-            new float[]{0,.175f,.34f,.48f,.54f,.667f,.76f,1});
-    private final Shader focus=new RadialGradient(0,0,24,0xeeffffff,0x008dffff,Shader.TileMode.CLAMP);
+    private final Shader glass,halo,caustic,edge,rim,focus;
     private final Matrix matrix=new Matrix();
     private final OrbFlow flow=new OrbFlow();
     private final Runnable frame=()->{this.scheduled=false;invalidate();};
     private float progress;
+    private float connectionScale=1;
+    private boolean connecting;
+    private ValueAnimator connectionAnimator;
     private long prior,settledAt;
     private boolean ambient,scheduled;
     MossLive audio;
     private long pulseAt=-1000;
     void pulse(){pulseAt=SystemClock.uptimeMillis();invalidate();}
+    void connecting(boolean value){
+        if(connectionAnimator!=null){connectionAnimator.cancel();connectionAnimator=null;}
+        connecting=value;
+        if(value)connectionScale=OrbFlow.connectionScale(0);
+        else connectionScale=1;
+        invalidate();
+    }
+    void connected(){
+        if(!connecting)return;
+        connecting=false;
+        if(!ui.waveEnabled){connectionScale=1;invalidate();return;}
+        connectionAnimator=ValueAnimator.ofFloat(0,1);
+        connectionAnimator.setDuration(Math.round(820*ThemePalette.active.motionScale));
+        connectionAnimator.setInterpolator(new LinearInterpolator());
+        connectionAnimator.addUpdateListener(a->{
+            connectionScale=OrbFlow.connectionScale((float)a.getAnimatedValue());
+            invalidate();
+        });
+        connectionAnimator.addListener(new AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(Animator animation){
+                if(connectionAnimator==animation){connectionAnimator=null;connectionScale=1;invalidate();}
+            }
+        });
+        connectionAnimator.start();
+    }
 
     LiveOrb(MainActivity ui,AirArt art,RectF wave){
         this(ui,art,wave,style(ui.db.prefs.getInt("orbit",DEFAULT)),false);
@@ -63,6 +76,29 @@ final class LiveOrb extends View {
     LiveOrb(MainActivity ui,AirArt art,RectF wave,int style,boolean preview,int look){
         super(ui);this.ui=ui;this.art=art;this.wave=wave;this.style=style;this.preview=preview;
         this.look=look(look);
+        ThemePalette theme=ThemePalette.active;
+        threads=new LinearGradient(-92,-61,73,87,
+                new int[]{theme.waveA,theme.waveLight,theme.accent,0xffffffff,theme.waveB},null,Shader.TileMode.CLAMP);
+        seed=new RadialGradient(0,0,1,new int[]{0xffe2ffff,0xf1000000|(theme.orbAccent&0x00ffffff),
+                0xd5000000|(theme.waveA&0x00ffffff),0x90000000|(theme.waveDark&0x00ffffff),
+                0x00000000|(theme.waveDark&0x00ffffff)},new float[]{0,.17f,.45f,.78f,1},Shader.TileMode.CLAMP);
+        glass=new RadialGradient(-31,-49,153,new int[]{theme.orbLight,theme.orbAccent,theme.orbMid,
+                theme.orbDark,theme.waveDark,theme.accent},new float[]{0,.25f,.46f,.75f,.90f,1},Shader.TileMode.CLAMP);
+        halo=new RadialGradient(0,0,138,new int[]{0x00000000,0x46000000|(theme.orbAccent&0x00ffffff),
+                0x00000000|(theme.orbAccent&0x00ffffff)},new float[]{.31f,.65f,1},Shader.TileMode.CLAMP);
+        caustic=new RadialGradient(0,0,1,new int[]{0xe1ffffff,0xa8000000|(theme.orbAccent&0x00ffffff),
+                0x48000000|(theme.waveA&0x00ffffff),0x00000000|(theme.accent&0x00ffffff)},
+                new float[]{0,.21f,.56f,1},Shader.TileMode.CLAMP);
+        edge=new RadialGradient(0,0,100,new int[]{0x00000000|(theme.orbDark&0x00ffffff),
+                0x17000000|(theme.orbDark&0x00ffffff),0x58000000|(theme.orbDark&0x00ffffff),
+                0x40000000|(theme.orbMid&0x00ffffff),0x96000000|(theme.orbAccent&0x00ffffff),
+                0x00000000|(theme.accent&0x00ffffff)},new float[]{.48f,.73f,.886f,.94f,.978f,1},Shader.TileMode.CLAMP);
+        rim=new SweepGradient(0,0,new int[]{0x00000000|(theme.accent&0x00ffffff),
+                0xca000000|(theme.waveLight&0x00ffffff),0x09000000|(theme.waveA&0x00ffffff),
+                0x00000000|(theme.waveB&0x00ffffff),0x00000000|(theme.accent&0x00ffffff),
+                0xff000000|(theme.ink&0x00ffffff),0x80000000|(theme.waveA&0x00ffffff),
+                0x00000000|(theme.accent&0x00ffffff)},new float[]{0,.175f,.34f,.48f,.54f,.667f,.76f,1});
+        focus=new RadialGradient(0,0,24,0xeeffffff,0x00000000|(theme.accent&0x00ffffff),Shader.TileMode.CLAMP);
         material=new OrbMaterial(getResources(),this.look);
         setContentDescription("通话光球，轻触打断回答");
     }
@@ -83,6 +119,7 @@ final class LiveOrb extends View {
         invalidate();
     }
     @Override protected void onDetachedFromWindow(){
+        if(connectionAnimator!=null){connectionAnimator.cancel();connectionAnimator=null;}
         removeCallbacks(frame);scheduled=false;prior=0;super.onDetachedFromWindow();
     }
     static float ease(float t,float a,float b){return smooth(t,a,b);}
@@ -110,9 +147,10 @@ final class LiveOrb extends View {
         float breathe=flow.tide*1.93f;
         float beat=animate?ease(SystemClock.uptimeMillis()-pulseAt,0,315):1;
         float ripple=sin(PI*beat)*(1-beat);
-        radius*=1+inflate*(.018f*sin(breathe)+flow.swell*(.022f+.04f*flow.answer)
+        radius*=1+inflate*(.018f*ThemePalette.active.breathe*sin(breathe)+flow.swell*(.022f+.04f*flow.answer)
                 -.04f*flow.thinking-.046f*flow.quiet-.075f*ripple)
                 +.041f*sin(PI*ease(progress,.72f,1));
+        radius*=connectionScale*OrbFlow.responseScale(flow.answer,ThemePalette.active.answerSqueeze);
         int outer=c.save();
         c.translate(x,y);
         if(progress<.272f){
@@ -155,7 +193,7 @@ final class LiveOrb extends View {
             paintThreads(c,true,spread,threadFade*(1-.23f*seal));
             if(beat<1){
                 brush.setShader(null);brush.setStyle(Paint.Style.STROKE);brush.setStrokeWidth(1.8f);
-                brush.setColor(0xffbaffff);brush.setAlpha((int)(ripple*187));
+                brush.setColor(ThemePalette.active.waveLight);brush.setAlpha((int)(ripple*187));
                 c.drawCircle(0,0,101+beat*38,brush);
             }
         }
@@ -163,7 +201,7 @@ final class LiveOrb extends View {
         // In a call, silence changes the current's velocity, never its frame clock.
         // A preview, setup prompt or disconnected session does not own a permanent ticker.
         if(animate && progress==1 && !scheduled &&
-                (audio!=null?!audio.closed():now-settledAt<3200)){
+                (connecting || (audio!=null?!audio.closed():now-settledAt<3200))){
             scheduled=true;
             postOnAnimation(frame);
         }
@@ -267,6 +305,8 @@ final class LiveOrb extends View {
         brush.setStyle(Paint.Style.FILL);brush.setShader(halo);
         brush.setAlpha(Math.round((161+87*flow.swell)*glow));c.drawCircle(0,0,138,brush);
         material.draw(c,flow,open,seal);
+        brush.setShader(null);brush.setStyle(Paint.Style.FILL);brush.setColor(ThemePalette.active.orbTint);
+        brush.setAlpha(Math.round(seal*(18+15*flow.answer+10*flow.swell)));c.drawCircle(0,0,94,brush);
         float pull=flow.thinking+.58f*flow.input;
         float distance=59-37*pull+10*voice;
         float a=phase*.93f;
@@ -276,7 +316,7 @@ final class LiveOrb extends View {
         if(look==STARS)stars(c,glow);
         if(look==HALO)rings(c,glow);
         if(flow.quiet>.005f){
-            brush.setStyle(Paint.Style.FILL);brush.setShader(null);brush.setColor(0xff03152a);
+            brush.setStyle(Paint.Style.FILL);brush.setShader(null);brush.setColor(ThemePalette.active.orbDark);
             brush.setAlpha(Math.round(seal*154*flow.quiet));c.drawCircle(0,0,99,brush);
         }
         // The reflection keeps its own horizon. It should never look painted onto
@@ -318,7 +358,7 @@ final class LiveOrb extends View {
             float brightness=.66f+.34f*cos(i*3.173f+time*1.52f);
             float size=(i%8==0?2.18f:1.17f)*depth*(brightness*.65f+.4f+flow.energy*.34f);
             if(i%13==0)light(c,x,y,9,9,0,seal*.52f*brightness);
-            brush.setShader(null);brush.setColor(i%3==0?0xff60dff9:0xffe3ffff);
+            brush.setShader(null);brush.setColor(i%3==0?ThemePalette.active.accent:ThemePalette.active.ink);
             brush.setAlpha(Math.round(seal*brightness*(200+53*z)));c.drawCircle(x,y,size,brush);
         }
         light(c,0,0,39+14*flow.energy,31+flow.swell*9,0,seal);
@@ -352,7 +392,7 @@ final class LiveOrb extends View {
                 if((sin(a)>0)==(pass==1)){
                     float x=(radius-2.6f)*cos(a),y=(h-1.83f)*sin(a);
                     light(c,x,y,14,14,0,seal*(.71f+.29f*flow.energy));
-                    brush.setShader(null);brush.setColor(0xffebffff);brush.setAlpha(Math.round(250*seal));
+                    brush.setShader(null);brush.setColor(ThemePalette.active.ink);brush.setAlpha(Math.round(250*seal));
                     c.drawCircle(x,y,2.6f,brush);
                 }
                 c.restore();

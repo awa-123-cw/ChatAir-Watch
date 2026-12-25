@@ -103,12 +103,19 @@ final class VoiceInput {
     }
     @SuppressLint("MissingPermission")
     static AudioRecord recorder(boolean call){
+        return recorder(call,null);
+    }
+    @SuppressLint("MissingPermission")
+    static AudioRecord recorder(boolean call,AudioDeviceInfo preferred){
         int channel=AudioFormat.CHANNEL_IN_MONO,fmt=AudioFormat.ENCODING_PCM_16BIT;
         int min=AudioRecord.getMinBufferSize(16000,channel,fmt);
         if(min<=0)throw new IllegalStateException();
         AudioRecord mic=new AudioRecord(call?MediaRecorder.AudioSource.VOICE_COMMUNICATION:
                 MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,channel,fmt,Math.max(6400,min*2));
         if(mic.getState()!=AudioRecord.STATE_INITIALIZED){mic.release();throw new IllegalStateException();}
+        if(preferred!=null && android.os.Build.VERSION.SDK_INT>=23){
+            try{mic.setPreferredDevice(preferred);}catch(RuntimeException ignored){}
+        }
         return mic;
     }
     private final class Clip implements Runnable{
