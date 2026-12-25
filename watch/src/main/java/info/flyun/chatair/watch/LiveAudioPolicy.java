@@ -65,6 +65,32 @@ final class LiveAudioPolicy {
         return chooseOutput(outputs, false, preferredId);
     }
 
+    /**
+     * Android versions before API 31 use one global communication route. When a
+     * duplex headset route (SCO, wired, USB, or hearing aid) is selected for its
+     * microphone, keep media playback on that same physical output instead of
+     * preferring a separate A2DP endpoint.
+     */
+    static RouteDevice chooseLegacyMediaOutput(List<RouteDevice> outputs, RouteDevice communicationOutput) {
+        if (communicationOutput == null) return null;
+        for (RouteDevice device : outputs) {
+            if (device == null) continue;
+            if (communicationOutput.id >= 0 && device.id == communicationOutput.id) return device;
+        }
+        if (communicationOutput.address.isEmpty()) return null;
+        for (RouteDevice device : outputs) {
+            if (device == null) continue;
+            if (communicationOutput.address.equals(device.address)
+                    && sameOutputProfile(communicationOutput.type, device.type)) return device;
+        }
+        for (RouteDevice device : outputs) {
+            if (device == null) continue;
+            if (communicationOutput.address.equals(device.address)
+                    && samePhysicalRoute(communicationOutput.type, device.type)) return device;
+        }
+        return null;
+    }
+
     static RouteDevice chooseCommunicationOutput(List<RouteDevice> devices, int preferredId) {
         return chooseOutput(devices, true, preferredId);
     }
@@ -120,6 +146,24 @@ final class LiveAudioPolicy {
         if ((output == Type.USB_DEVICE || output == Type.USB_HEADSET)
                 && (input == Type.USB_DEVICE || input == Type.USB_HEADSET)) return true;
         return isBluetooth(output) && (input == Type.BLUETOOTH_SCO || input == Type.BLE_HEADSET);
+    }
+
+    private static boolean samePhysicalRoute(Type first, Type second) {
+        if (first == second) return true;
+        if (first == Type.BLUETOOTH_SCO && second == Type.BLUETOOTH_A2DP
+                || first == Type.BLUETOOTH_A2DP && second == Type.BLUETOOTH_SCO) return true;
+        if ((first == Type.USB_DEVICE || first == Type.USB_HEADSET)
+                && (second == Type.USB_DEVICE || second == Type.USB_HEADSET)) return true;
+        return (first == Type.WIRED_HEADSET || first == Type.WIRED_HEADPHONES)
+                && (second == Type.WIRED_HEADSET || second == Type.WIRED_HEADPHONES);
+    }
+
+    private static boolean sameOutputProfile(Type first, Type second) {
+        if (first == second) return true;
+        if ((first == Type.USB_DEVICE || first == Type.USB_HEADSET)
+                && (second == Type.USB_DEVICE || second == Type.USB_HEADSET)) return true;
+        return (first == Type.WIRED_HEADSET || first == Type.WIRED_HEADPHONES)
+                && (second == Type.WIRED_HEADSET || second == Type.WIRED_HEADPHONES);
     }
 
     private static boolean isBluetooth(Type type) {

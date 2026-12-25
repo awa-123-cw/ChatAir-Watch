@@ -75,7 +75,15 @@ final class CallOutput extends AudioDeviceCallback {
             int currentId=current!=null&&isExternal(routeType(current))?current.getId():-1;
             AudioDeviceInfo communicationTarget=resolve(communication,
                     LiveAudioPolicy.chooseCommunicationOutput(policy(communication),currentId));
-            AudioDeviceInfo selected=call.media
+            AudioDeviceInfo selected;
+            if(Build.VERSION.SDK_INT<31 && communicationTarget!=null
+                    && !isBuiltInSpeaker(communicationTarget)){
+                // Legacy Android uses one global communication route. Keep
+                // playback on the same headset profile as the microphone.
+                selected=resolve(outputs,LiveAudioPolicy.chooseLegacyMediaOutput(
+                        policy(outputs),routeDevice(communicationTarget)));
+                if(selected==null)selected=communicationTarget;
+            }else selected=call.media
                     ?resolve(outputs,LiveAudioPolicy.chooseMediaOutput(policy(outputs),-1))
                     :communicationTarget;
             if(selected==null)selected=resolve(outputs,LiveAudioPolicy.chooseMediaOutput(policy(outputs),-1));

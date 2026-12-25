@@ -45,6 +45,26 @@ public final class AudioRoutePolicyTest {
         assertSame(speaker, LiveAudioPolicy.chooseOutput(Collections.singletonList(speaker), true, -1));
     }
 
+    @Test public void legacyDuplexPlaybackStaysOnSelectedHeadsetCommunicationProfile() {
+        LiveAudioPolicy.RouteDevice a2dp = device(LiveAudioPolicy.Type.BLUETOOTH_A2DP, "bt-1");
+        LiveAudioPolicy.RouteDevice sco = device(LiveAudioPolicy.Type.BLUETOOTH_SCO, "bt-1");
+        LiveAudioPolicy.RouteDevice speaker = device(LiveAudioPolicy.Type.BUILTIN_SPEAKER, "watch");
+        assertSame(sco, LiveAudioPolicy.chooseLegacyMediaOutput(Arrays.asList(a2dp, speaker, sco), sco));
+        // The selected communication endpoint must also be present in the media
+        // output inventory on legacy Android. The matching address also pairs
+        // separate SCO and A2DP profiles for the same classical Bluetooth headset.
+        assertSame(a2dp, LiveAudioPolicy.chooseLegacyMediaOutput(Arrays.asList(a2dp, speaker), sco));
+        assertNull(LiveAudioPolicy.chooseLegacyMediaOutput(Arrays.asList(a2dp, speaker), null));
+        LiveAudioPolicy.RouteDevice differentHeadset = device(LiveAudioPolicy.Type.BLUETOOTH_SCO, "bt-2");
+        assertSame(a2dp, LiveAudioPolicy.chooseLegacyMediaOutput(
+                Arrays.asList(a2dp, speaker, differentHeadset), sco));
+        assertNull(LiveAudioPolicy.chooseLegacyMediaOutput(
+                Arrays.asList(device(LiveAudioPolicy.Type.BLUETOOTH_A2DP, ""), speaker),
+                device(LiveAudioPolicy.Type.BLUETOOTH_SCO, "")));
+        assertNull(LiveAudioPolicy.chooseLegacyMediaOutput(
+                Arrays.asList(device(LiveAudioPolicy.Type.BLE_HEADSET, "bt-1"), speaker), sco));
+    }
+
     @Test public void selectedBluetoothInputMustMatchDeviceIdentityWhenKnown() {
         LiveAudioPolicy.RouteDevice expected = new LiveAudioPolicy.RouteDevice(
                 LiveAudioPolicy.Type.BLUETOOTH_SCO, "headset-a", 11);
