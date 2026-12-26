@@ -31,10 +31,10 @@ final class AirArt extends View {
         fibers=new LinearGradient(-82,0,436,16,new int[]{theme.waveDark,theme.waveA,
                 theme.waveLight,theme.waveB,theme.waveDark,theme.accent,theme.waveA,theme.waveDark},
                 null,Shader.TileMode.CLAMP);
-        glow=new RadialGradient(177,72,166,new int[]{0x82000000|(theme.backdrop&0x00ffffff),
-                0x48000000|(theme.background&0x00ffffff),theme.background},null,Shader.TileMode.CLAMP);
+        glow=new RadialGradient(177,72,70,new int[]{0x82000000|(theme.backdrop&0x00ffffff),
+                0x48000000|(theme.background&0x00ffffff),theme.background&0xffffff},null,Shader.TileMode.CLAMP);
         gleam=new RadialGradient(0,0,11,new int[]{0xafffffff,
-                0x50000000|(theme.accent&0x00ffffff),theme.background},null,Shader.TileMode.CLAMP);
+                0x50000000|(theme.accent&0x00ffffff),theme.background&0xffffff},null,Shader.TileMode.CLAMP);
         setContentDescription("轻触波形");
         setClickable(true);
         // Resume the stored wave phase. Reserve the contact ripple for actual input.

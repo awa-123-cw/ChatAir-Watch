@@ -75,18 +75,33 @@ public final class MainActivity extends WatchUi {
         clock.setIncludeFontPadding(false);
         clock.setTextColor(MUTED);head.addView(clock);
         head.addView(iconButton("设置","gear",SOFT,0,this::settings),box(64,64));
-        content.addView(head,box(MATCH,72));
+        content.addView(head,box(MATCH,65));space(6);
+        LinearLayout hero=col();
+        hero.setBackground(bg(PANEL2,32));
+        hero.setClipToOutline(true);
+        hero.setOnClickListener(v->calls.open());
+        LinearLayout title=row();title.setPadding(px(21),px(8),px(20),0);
+        title.addView(label("实时通话",29,INK,true),weight(MATCH));
+        title.addView(icon("next",ACCENT),box(26,26));
+        hero.addView(title,box(MATCH,58));
         art=new AirArt(this);
         art.setContentDescription("实时通话");
         art.setOnClickListener(v->calls.open());
-        content.addView(art,box(MATCH,110));
-        TextView call=label("轻触波形通话",19,SOFT,false);
-        call.setGravity(Gravity.CENTER);
-        click(call,"开始通话",0,12,calls::open);
-        content.addView(call,box(MATCH,32));
+        hero.addView(art,box(MATCH,112));
+        content.addView(hero,box(MATCH,170));space(13);
         scroll.setOnScrollChangeListener((view,x,y,lastX,lastY)->{
             if(view==scroll && art!=null)art.sync();
         });
+        LinearLayout first=row();
+        first.addView(button("打字提问","keys",DARK,ACCENT,()->newQuestion(FREE,true,this::home)),weight(76));
+        gap(first,16);
+        first.addView(iconButton("语音输入","voice",ACCENT,SELECTED,()->{
+            newQuestion(FREE,false,this::home);room.listen();
+        }),box(76,76));
+        content.addView(first,box(MATCH,76));space(12);
+        View chatsButton=button("会话","chats",SOFT,PANEL,chats::list);
+        PageMotion.mark(chatsButton,PageTrail.CHATS);
+        pair(button("工具箱","tools",SOFT,PANEL,this::tools),chatsButton,67);
         LinearLayout status=row();status.setGravity(Gravity.CENTER);
         TextView mode=label(concise()?"腕上简答":"详细回答",22,ACCENT,true);
         status.addView(mode);gap(status,15);
@@ -103,17 +118,7 @@ public final class MainActivity extends WatchUi {
                 mode.animate().translationY(0).alpha(1).setDuration(175).start();
             }
         });
-        content.addView(status,box(MATCH,48));space(12);
-        LinearLayout first=row();
-        first.addView(button("打字提问","keys",DARK,ACCENT,()->newQuestion(FREE,true,this::home)),weight(85));
-        gap(first,16);
-        first.addView(iconButton("语音输入","voice",ACCENT,SELECTED,()->{
-            newQuestion(FREE,false,this::home);room.listen();
-        }),box(85,85));
-        content.addView(first,box(MATCH,85));space(18);
-        View chatsButton=button("会话","chats",SOFT,PANEL,chats::list);
-        PageMotion.mark(chatsButton,PageTrail.CHATS);
-        pair(button("工具箱","tools",SOFT,PANEL,this::tools),chatsButton,78);
+        content.addView(status,box(MATCH,53));
         if(room.hasDraft())item("继续草稿",null,ACCENT,()->room.resumeDraft(this::home));
     }
 
@@ -202,36 +207,26 @@ public final class MainActivity extends WatchUi {
         option("界面动效","motion",true);
         option("大字回答","larger",false);
         para("省电时关闭过渡和滚动动画，降低流式更新频率。系统省电模式优先。",22,MUTED);
-        full("手表版 1.8 · 关于",null,MUTED,PANEL2,this::about);
+        full("关于 ChatAir Watch",null,MUTED,PANEL2,this::about);
     }
     private void themes(){
         page("视觉主题","视觉主题","logo",ACCENT,this::settings);
-        para("整套界面、玻璃质感、光球配色和转场节奏会一起变化。",22,MUTED);
         for(ThemePalette theme:ThemePalette.ALL){
-            boolean selected=db.prefs.getInt("theme",ThemePalette.CURRENT)==theme.id;
-            LinearLayout swatches=row();
-            int[] colors={theme.background,theme.panel,theme.accent,theme.waveA,theme.rose};
-            for(int color:colors){
-                View swatch=new View(this);
-                swatch.setBackground(bg(color,19));
-                LinearLayout.LayoutParams lp=box(34,34);lp.rightMargin=px(6);swatches.addView(swatch,lp);
-            }
-            content.addView(swatches,box(MATCH,44));
-            item(theme.name,selected?"已选":null,theme.accent,()->{
+            boolean selected=ThemePalette.active.id==theme.id;
+            LinearLayout sample=row();sample.setPadding(px(17),0,px(18),0);
+            sample.addView(icon("logo",theme.accent),box(37,37));gap(sample,14);
+            LinearLayout copy=col();copy.setGravity(Gravity.CENTER_VERTICAL);
+            copy.addView(label(theme.name,25,theme.ink,true));
+            copy.addView(label(new String[]{"薄荷青 · 舒缓","月白 · 轻柔","紫粉 · 弹性","琥珀 · 收束"}[theme.id],19,theme.muted,false));
+            sample.addView(copy,weight(MATCH));
+            if(selected)sample.addView(label("已选",20,theme.accent,true));
+            click(sample,theme.name+(selected?" 已选":""),theme.panel,24,()->{
+                if(selected)return;
                 db.prefs.edit().putInt("theme",theme.id).apply();
                 applyTheme(theme);refreshEffects();settings();
                 notice("已切换到"+theme.name);
             });
-            para(themeDescription(theme.id),20,MUTED);
-            space(4);
-        }
-    }
-    private static String themeDescription(int id){
-        switch(id){
-            case ThemePalette.PORCELAIN:return "月白底色与清透陶瓷层次，动作轻柔、留白更明亮。";
-            case ThemePalette.ULTRAVIOLET:return "深紫底色、霓虹粉紫和更有张力的弹性转场。";
-            case ThemePalette.EMBER:return "煤黑与熔金橘红，光球呼吸更克制，回应收束更明显。";
-            default:return "深海蓝黑、青色流光和均衡呼吸，保留原始视觉气质。";
+            content.addView(sample,box(MATCH,87));space(10);
         }
     }
     private void replySpeed(){

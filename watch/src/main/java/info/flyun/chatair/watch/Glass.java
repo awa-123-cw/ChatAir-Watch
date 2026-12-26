@@ -36,7 +36,7 @@ final class Glass extends Drawable {
         edge=Math.max(1,ui.px(1.3f));
         primary=tint==ACCENT;
         hot=tint==ThemePalette.active.rose;
-        lens=radius>=32||primary||tint==SELECTED||tint==TRACK;
+        lens=false;
         if(!lens){lip=coat=caustic=shine=null;return;}
         ThemePalette theme=ThemePalette.active;
         int[] tones=primary?new int[]{0xc7000000|(theme.accent&0x00ffffff),

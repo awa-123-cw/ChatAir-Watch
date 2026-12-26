@@ -44,7 +44,7 @@ final class PageMotion {
         }
         @Override protected void onDraw(Canvas c){
             super.onDraw(c);
-            if(!owner.reduced)owner.light.backdrop(c,getWidth(),getHeight(),strength*light);
+            // Screen background is solid so page transitions never expose a second texture.
         }
         void refreshGlass(){
             invalidate();

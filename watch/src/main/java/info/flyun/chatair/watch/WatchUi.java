@@ -170,7 +170,7 @@ abstract class WatchUi extends Activity {
         v.setTextColor(color);v.setTextSize(TypedValue.COMPLEX_UNIT_PX,px(size));
         v.setIncludeFontPadding(false);
         v.setGravity(Gravity.CENTER_VERTICAL);
-        if(bold)v.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));
+        if(bold)v.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         v.setText(text);
         v.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);
         return v;
@@ -211,7 +211,7 @@ abstract class WatchUi extends Activity {
         if(glyph!=null){b.addView(icon(glyph,fg),box(26,26));gap(b,10);}
         TextView t=label(s,24,fg,true);
         t.setSingleLine();t.setEllipsize(TextUtils.TruncateAt.END);b.addView(t);
-        click(b,s,color,70,action);return b;
+        click(b,s,color,ThemePalette.active.id==ThemePalette.EMBER?12:23,action);return b;
     }
     final void full(String s,String glyph,int fg,int color,Runnable action) {
         content.addView(button(s,glyph,fg,color,action),box(MATCH,76));space(16);
@@ -230,9 +230,9 @@ abstract class WatchUi extends Activity {
             b.addView(state);gap(b,3);
         }
         b.addView(icon("next",MUTED),box(24,24));
-        click(b,title+(value==null?"":" "+value),PANEL,28,fn);
+        click(b,title+(value==null?"":" "+value),PANEL,21,fn);
         PageMotion.mark(b,title);
-        content.addView(b,box(MATCH,82));space(18);
+        content.addView(b,box(MATCH,74));space(9);
     }
     final EditText field(String hint,String value,boolean multi,boolean secret){
         EditText e=input(hint,value,multi,secret);
@@ -324,7 +324,7 @@ abstract class WatchUi extends Activity {
             if(glyph!=null){
                 root.icon=icon(glyph,accent);top.addView(root.icon,box(26,26));gap(top,11);
             }
-            TextView text=label(title,26,INK,true);text.setSingleLine();text.setEllipsize(TextUtils.TruncateAt.END);
+            TextView text=label(title,29,INK,true);text.setSingleLine();text.setEllipsize(TextUtils.TruncateAt.END);
             root.title=text;
             top.addView(text,weight(MATCH));layout.addView(top,box(MATCH,82));
             layout.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
@@ -345,7 +345,7 @@ abstract class WatchUi extends Activity {
         if(Build.VERSION.SDK_INT>=29)scroll.setVerticalScrollbarThumbDrawable(bg(0xb467cbd6,4));
         scroll.setFillViewport(true);
         root.body=scroll;
-        content=col();content.setPadding(px(26),px(title==null?6:10),px(26),px(19));
+        content=col();content.setPadding(px(20),px(title==null?6:10),px(20),px(19));
         scroll.addView(content,new ScrollView.LayoutParams(MATCH,WRAP));
         layout.addView(scroll,new LayoutParams(MATCH,0,1));
         crown.bind(scroll);
