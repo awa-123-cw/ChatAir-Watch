@@ -4,7 +4,6 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
@@ -70,7 +69,6 @@ final class PageMotion {
     private final WatchUi ui;
     private final FrameLayout stage;
     private final PageTrail trail = new PageTrail();
-    private final RevealCorners corners=new RevealCorners();
     private String trigger;
     private Transition transition;
     private int slide;
@@ -183,7 +181,6 @@ final class PageMotion {
         final String key;
         final Rect start = new Rect(), bounds = new Rect();
         final ValueAnimator animator = ValueAnimator.ofFloat(0, 1);
-        int dim;
         Glass material;
         float originRadius;
         Flight flight;
@@ -232,6 +229,7 @@ final class PageMotion {
                 stage.getOverlay().add(flight);
                 stage.getOverlay().add(flight.heading);
                 child.setOutlineProvider(this);
+                child.setClipToOutline(true);
             }
             animator.setDuration(Math.round((direction != 0 ? 275 : linked ? (closing ? 405 : 495) : 315)
                     *ThemePalette.active.motionScale));
@@ -252,17 +250,18 @@ final class PageMotion {
 
         private void draw(float time) {
             if (time >= .79f) titleReady();
+            if (transition != this) return;
             if (direction != 0) {
                 // Only the reading surface moves during pagination. Controls stay under the finger.
-                old.body.setAlpha(1-range(time,0,.56f));
+                // Fade only the upper screen. Its opaque background covers the lower one.
                 old.body.setTranslationY(-direction * ui.px(38) * time);
                 next.body.setTranslationY(direction * ui.px(42) * (1-time));
-                next.setAlpha(range(time,.12f,1));
+                if(closing)old.setAlpha(1-time);
+                else next.setAlpha(time);
                 return;
             }
             float p = closing ? 1-time : time;
             if (!linked) {
-                parent.setAlpha(1-p*.45f);
                 child.setAlpha(p);
                 child.setTranslationX(ui.px(41)*(1-p));
                 child.body.setTranslationY(ui.px(17)*(1-p));
@@ -278,15 +277,11 @@ final class PageMotion {
             radius = originRadius*(1-Orbit.smooth(expand,.34f,1));
             child.invalidateOutline();
             child.setClipBounds(bounds);
-            // Cross black under the continuously visible glass. Only one page is
-            // composited per frame. The child is always backed by pure black, so
-            // the four small inverse masks are sufficient for an exact round clip.
+            // The parent stays opaque under the expanding outline in both directions.
+            // Crossfade the travelling surface into the child, never through a black mask.
             if(p>0)child.primeUpperLenses=false;
-            float handoff=.39f;
-            float reveal=Orbit.smooth(p,handoff,.80f);
-            parent.setAlpha(p<handoff?1:0);
-            child.setAlpha(p<handoff?0:1);
-            dim=Math.round(255*(p<handoff?Orbit.smooth(p,.04f,handoff):1-reveal));
+            float reveal=Orbit.smooth(p,.13f,.74f);
+            child.setAlpha(reveal);
             float distance = Math.max(ui.px(48), start.exactCenterY()-child.header.getHeight()*.5f);
             float settle=(float)Math.sin(Math.PI*range(p,.61f,1));
             // Keep the leading row below the travelling title while the glass is still opening.
@@ -308,6 +303,7 @@ final class PageMotion {
                 stage.getOverlay().remove(flight.heading);
                 stage.getOverlay().remove(flight);
                 child.primeUpperLenses=false;
+                child.setClipToOutline(false);
                 child.setClipBounds(null);
                 child.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
             }
@@ -369,12 +365,10 @@ final class PageMotion {
             text.restore();glyph.restore();anchor.setAlpha(originalAlpha);anchor.invalidate();
         }
         @Override protected void onDraw(Canvas canvas) {
-            if(route.dim!=0)canvas.drawColor(route.dim<<24);
-            if(route.child.getAlpha()==1)corners.draw(canvas,route.bounds,route.radius);
             if(route.material!=null){
                 float strength=route.parent.strength+(route.child.strength-route.parent.strength)*progress;
                 route.material.flight(canvas,route.bounds,route.radius,getWidth(),getHeight(),strength,
-                        1-Orbit.smooth(progress,.32f,.86f));
+                        1-Orbit.smooth(progress,.12f,.65f));
             }
         }
         private void drawHeading(Canvas canvas){

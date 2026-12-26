@@ -41,8 +41,13 @@ final class LiveOrb extends View {
     MossLive audio;
     private long pulseAt=-1000;
     void pulse(){pulseAt=SystemClock.uptimeMillis();invalidate();}
+    void freezeExpansion(){
+        ValueAnimator running=connectionAnimator;
+        connectionAnimator=null;
+        if(running!=null)running.cancel();
+    }
     void connecting(boolean value){
-        if(connectionAnimator!=null){connectionAnimator.cancel();connectionAnimator=null;}
+        freezeExpansion();
         connecting=value;
         expand(value?0:1);
         invalidate();
@@ -124,11 +129,14 @@ final class LiveOrb extends View {
     void active(boolean value){
         if(ambient!=value)prior=0;
         ambient=value;
-        if(!value){removeCallbacks(frame);scheduled=false;}
+        if(!value){
+            removeCallbacks(frame);scheduled=false;
+            if(!ui.waveEnabled && connectionAnimator!=null)connectionAnimator.end();
+        }
         invalidate();
     }
     @Override protected void onDetachedFromWindow(){
-        if(connectionAnimator!=null){connectionAnimator.cancel();connectionAnimator=null;}
+        freezeExpansion();
         removeCallbacks(frame);scheduled=false;prior=0;super.onDetachedFromWindow();
     }
     static float ease(float t,float a,float b){return smooth(t,a,b);}
@@ -144,7 +152,7 @@ final class LiveOrb extends View {
         }
         float straighten=ease(progress,0,.26f);
         float center=ease(progress,.06f,.72f);
-        float gather=ease(progress,.22f,.71f);
+        float gather=ease(progress,0,.30f);
         float inflate=ease(progress,.49f,.95f);
         float seal=ease(progress,.165f,.56f);
         float x=wave.centerX()+(getWidth()*.5f-wave.centerX())*center;
@@ -152,18 +160,21 @@ final class LiveOrb extends View {
         float y=wave.centerY()+(targetY-wave.centerY())*center;
         // Narrow the wave by bending its individual strands. No picture of the wave is rotated.
         float rest=preview?Math.min(getHeight()*.39f,getWidth()*.32f):Math.min(ui.px(94),Math.min(getHeight()*.19f,getWidth()*.31f));
-        float radius=wave.width()*.5f*(1-gather)+rest*(.85f*gather+.15f*inflate);
+        // Only the home mark inherits the source width. The first spherical
+        // frame is bounded by the waiting radius, regardless of hero layout.
+        float radius=rest*(.74f+.26f*ease(progress,.1f,.90f));
         float breathe=flow.tide*1.93f;
         float beat=animate?ease(SystemClock.uptimeMillis()-pulseAt,0,315):1;
         float ripple=sin(PI*beat)*(1-beat);
         radius*=1+inflate*(.018f*ThemePalette.active.breathe*sin(breathe)+flow.swell*(.022f+.04f*flow.answer)
-                -.04f*flow.thinking-.046f*flow.quiet-.075f*ripple)
-                +.041f*sin(PI*ease(progress,.72f,1));
+                -.04f*flow.thinking-.046f*flow.quiet-.075f*ripple);
         radius*=connectionScale*OrbFlow.responseScale(flow.answer,ThemePalette.active.answerSqueeze);
         int outer=c.save();
         c.translate(x,y);
         if(progress<.272f){
             c.save();
+            float folded=Math.min(1,2*rest*connectionScale/Math.max(1,wave.width()));
+            c.scale(1-(1-folded)*gather,1);
             c.translate(-wave.width()*.5f,-wave.height()*.5f);
             c.scale(wave.width()/Math.max(1,art.getWidth()),wave.height()/Math.max(1,art.getHeight()));
             art.drawWave(c,straighten);

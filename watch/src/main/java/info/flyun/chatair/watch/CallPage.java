@@ -112,22 +112,28 @@ final class CallPage {
         dimmer.setAlpha(0);ui.layout.setForeground(dimmer);
         ui.effectsChanged=()->{
             if(orb!=null)orb.active(voicePanel==null && ui.waveEnabled && ui.hasWindowFocus());
-            if(!ui.waveEnabled && transition!=null && ui.eco())transition.end();
+            if(!ui.waveEnabled && transition!=null)transition.end();
             if(overlay!=null && session!=null)overlay.setKeepScreenOn(!ui.eco() && !session.closed());
         };
         orb.active(ui.waveEnabled);
         controls();
-        move(1);start();
+        // Start the connection in parallel with the visual handoff. Even a fast
+        // server must wait for the home artwork to settle into the compact orb.
+        move(0);
+        morph(1,()->{
+            if(session!=null && session.ready && !session.closed())orb.connected();
+        });
+        start();
     }
     private void move(float value){
         progress=value;
-        float reveal=LiveOrb.ease(value,.60f,.92f);
-        float lift=LiveOrb.ease(value,.67f,.98f);
+        float reveal=LiveOrb.ease(value,.32f,.84f);
+        float lift=LiveOrb.ease(value,.46f,.96f);
         float rebound=1-lift-.16f*(float)Math.sin(3.14159f*lift);
-        float fade=LiveOrb.ease(value,.095f,.41f);
+        float fade=LiveOrb.ease(value,.03f,.54f);
         dimmer.setAlpha(Math.round(255*fade));
         ui.layout.setVisibility(fade==1?View.INVISIBLE:View.VISIBLE);
-        float dim=1-fade+.22f*LiveOrb.ease(value,.41f,.72f);
+        float dim=1-.78f*fade;
         if(ui.root.light!=dim){ui.root.light=dim;ui.root.invalidate();}
         orb.move(value);title.setAlpha(reveal);caption.setAlpha(reveal);
         title.setTranslationY((1-reveal)*ui.px(-15));bar.setTranslationY(rebound*ui.px(49));
@@ -136,9 +142,10 @@ final class CallPage {
         for(int i=0;i<bar.getChildCount();i++){
             View child=bar.getChildAt(i);
             float position=2f*i/Math.max(1,bar.getChildCount()-1);
-            float local=LiveOrb.ease(value,.645f+position*.033f,.934f+position*.032f);
+            float local=LiveOrb.ease(value,.43f+position*.045f,.89f+position*.055f);
             float arc=(float)Math.sin(local*Math.PI);
-            child.setAlpha(lift);
+            child.setAlpha(local);
+            child.setEnabled(!closing && (local>.75f || i==bar.getChildCount()-1));
             child.setTranslationY(ui.px(20)*(1-local)-ui.px(9)*arc);
             child.setRotation((i==0?-1:1)*arc*11);
         }
@@ -148,7 +155,7 @@ final class CallPage {
         if(!ui.waveEnabled || Math.abs(end-progress)<.02f){move(end);done.run();return;}
         transition=ValueAnimator.ofFloat(progress,end);
         transition.setInterpolator(new LinearInterpolator());
-        transition.setDuration(Math.round((end>0?Orbit.ENTER:Orbit.EXIT)*ThemePalette.active.motionScale
+        transition.setDuration(Math.round((end>0?520:380)*ThemePalette.active.motionScale
                 *Math.abs(end-progress)));
         // ValueAnimator already uses the display clock. Update once on every delivered frame.
         transition.addUpdateListener(a->move((float)a.getAnimatedValue()));
@@ -265,12 +272,12 @@ final class CallPage {
     }
     private void start(){
         if(overlay==null || closing)return;
-        for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(true);
         if(!ui.db.hasKey("live"))return;
         if(orb!=null)orb.connecting(true);
         title.setText("正在连接");caption.notice(ui.getString(R.string.moss_title));
-        ui.voice.microphone(()->{if(overlay!=null&&!closing)connect();},()->{
-            if(overlay==null||closing)return;
+        FrameLayout owner=overlay;
+        ui.voice.microphone(()->{if(overlay==owner&&!closing)connect();},()->{
+            if(overlay!=owner||closing)return;
             title.setText("需要麦克风");caption.notice("允许录音后可重新拨打");
         });
     }
@@ -293,7 +300,7 @@ final class CallPage {
             public void state(String state,String text){
                 ui.main.post(()->{
                     if(session!=client || client.closed())return;
-                    if(client.ready)orb.connected();
+                    if(client.ready && progress==1 && !closing)orb.connected();
                     if(client.ready && "正在连接".contentEquals(title.getText()))
                         orb.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                     title.setText(state);
@@ -357,6 +364,7 @@ final class CallPage {
         if(closing || overlay==null)return;
         closing=true;
         for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(false);
+        orb.freezeExpansion();
         end();morph(0,this::stop);
     }
     void stop(){

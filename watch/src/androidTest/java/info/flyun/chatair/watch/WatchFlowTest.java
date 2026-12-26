@@ -900,11 +900,36 @@ final class WatchFlowTest {
             return;
         }
         settled(PageTrail.HOME);
-        click("工具箱");
-        await("live shared element", 3500, () -> activity.motion.running()
-                && activity.root.getClipBounds()!=null && activity.root.title.getAlpha()==0);
-        click("返回");
-        settled(PageTrail.HOME);
+        // During an expanding card reveal, the lower screen must remain visible
+        // even on the frame where the upper screen starts covering its content.
+        View decor=activity.getWindow().getDecorView();
+        class Coverage implements android.view.ViewTreeObserver.OnDrawListener {
+            int opening,closing,uncovered;
+            @Override public void onDraw(){
+                ViewGroup stage=(ViewGroup)activity.root.getParent();
+                if(stage==null || stage.getChildCount()!=2)return;
+                View base=stage.getChildAt(0),top=stage.getChildAt(1);
+                if(top.getClipBounds()==null)return;
+                if(top==activity.root)opening++;else closing++;
+                if(!top.getClipToOutline() || base.getVisibility()!=View.VISIBLE || base.getAlpha()!=1
+                        || base.getWidth()!=stage.getWidth() || base.getHeight()<stage.getHeight())uncovered++;
+            }
+        }
+        Coverage frames=new Coverage();
+        ui(()->{decor.getViewTreeObserver().addOnDrawListener(frames);return null;});
+        try {
+            click("工具箱");settled("工具箱");
+            click("返回");settled(PageTrail.HOME);
+            click("工具箱");
+            await("live shared element", 3500, () -> activity.motion.running()
+                    && activity.root.getClipBounds()!=null && activity.root.title.getAlpha()==0);
+            click("返回");
+            settled(PageTrail.HOME);
+        } finally {
+            ui(()->{decor.getViewTreeObserver().removeOnDrawListener(frames);return null;});
+        }
+        results.putString("coverage","open="+frames.opening+" close="+frames.closing+" gaps="+frames.uncovered);
+        check(frames.opening>0 && frames.closing>0 && frames.uncovered==0,results.getString("coverage"));
         results.putBoolean("interrupted",true);
         click("设置");
         settled("设置");
