@@ -229,7 +229,7 @@ abstract class WatchUi extends Activity {
             state.setSingleLine(true);state.setEllipsize(TextUtils.TruncateAt.END);
             b.addView(state);gap(b,3);
         }
-        if(value==null)b.addView(icon("next",MUTED),box(24,24));
+        b.addView(icon("next",MUTED),box(18,18));
         click(b,title+(value==null?"":" "+value),PANEL,21,fn);
         PageMotion.mark(b,title);
         content.addView(b,box(MATCH,74));space(9);
@@ -259,9 +259,11 @@ abstract class WatchUi extends Activity {
         if (Build.VERSION.SDK_INT>=26) e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         e.setText(value);
         e.setSelection(e.length());
-        e.setBackground(bg(PANEL2,26));
+        GradientDrawable idle=bg(PANEL2,26);idle.setStroke(Math.max(1,px(1)),0x70000000|(OUTLINE&0xffffff));
+        e.setBackground(idle);
         e.setOnFocusChangeListener((v,f)->{
-            GradientDrawable shape=bg(PANEL2,26);if(f)shape.setStroke(px(2),ACCENT);v.setBackground(shape);
+            if(!f){e.setBackground(idle);return;}
+            GradientDrawable shape=bg(PANEL2,26);shape.setStroke(px(2),ACCENT);v.setBackground(shape);
         });
         if(multi)e.setOnTouchListener(new View.OnTouchListener(){
             private float lastY;
@@ -339,10 +341,10 @@ abstract class WatchUi extends Activity {
             }
         };
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setVerticalScrollBarEnabled(title!=null);
         scroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
         scroll.setScrollBarSize(Math.max(3,px(4)));
-        if(Build.VERSION.SDK_INT>=29)scroll.setVerticalScrollbarThumbDrawable(bg(0xb4000000|(ACCENT&0xffffff),4));
+        if(Build.VERSION.SDK_INT>=29)scroll.setVerticalScrollbarThumbDrawable(bg(0x70000000|(ACCENT&0xffffff),4));
         scroll.setFillViewport(true);
         root.body=scroll;
         content=col();content.setPadding(px(20),px(title==null?6:10),px(20),px(19));

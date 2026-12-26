@@ -358,26 +358,27 @@ public final class MainActivity extends WatchUi {
         line.addView(label(title,24,INK,false),weight(MATCH));
         FrameLayout track=new FrameLayout(this);
         View thumb=new View(this);
-        thumb.setBackground(bg(INK,20));
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(px(24),px(24));
         lp.gravity=Gravity.CENTER_VERTICAL;lp.leftMargin=px(4);
         track.addView(thumb,lp);
         line.addView(track,box(56,32));
         boolean enabled=db.enabled(pref,def);
-        track.setBackground(bg(enabled?TRACK:OUTLINE,18));
+        track.setBackground(bg(enabled?ACCENT:ThemePalette.active.background,18));
+        thumb.setBackground(bg(enabled?DARK:SOFT,20));
         thumb.setTranslationX(enabled?px(24):0);
         click(line,title+(enabled?" 开启":" 关闭"),PANEL,28,()->{
             toggle(pref,def);
             boolean on=db.enabled(pref,def);
             float end=on?px(24):0;
             line.setContentDescription(title+(on?" 开启":" 关闭"));
-        track.setBackground(bg(on?TRACK:OUTLINE,18));
+            track.setBackground(bg(on?ACCENT:ThemePalette.active.background,18));
+            thumb.setBackground(bg(on?DARK:SOFT,20));
             thumb.animate().cancel();
             if(animate())thumb.animate().translationX(end).setDuration(165).start();
             else thumb.setTranslationX(end);
             refreshEffects();
         });
-        content.addView(line,box(MATCH,82));space(18);
+        content.addView(line,box(MATCH,74));space(9);
     }
     void restore(int y){
         // Formula typesetting can increase the content height after the first layout.

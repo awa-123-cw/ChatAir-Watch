@@ -6,22 +6,22 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; font-src 'self' file:; object-src 'none'; base-uri 'none'">
 <link rel="stylesheet" href="katex.min.css">
 <style>
-html,body{margin:0;background:transparent;color:#edf7f9;font-family:sans-serif;overflow:hidden}
+html,body{margin:0;background:transparent;color:var(--ink,#edf7f9);font-family:sans-serif;overflow:hidden}
 #math{box-sizing:border-box;width:100%;padding:2px 0 6px;line-height:1.6;white-space:pre-wrap;overflow-wrap:break-word;word-break:break-word}
-strong,.heading{color:#77e7f3;font-weight:600}
-.user,.assistant{font-size:.78em;letter-spacing:.02em;font-weight:600;margin:.75em 0 .24em;color:#77e7f3}
-.user{color:#b3e3ea;border-top:1px solid #28333e;margin-top:1.1em;padding-top:1.15em}
+strong,.heading{color:var(--accent,#77e7f3);font-weight:600}
+.user,.assistant{font-size:.78em;letter-spacing:.02em;font-weight:600;margin:.75em 0 .24em;color:var(--accent,#77e7f3)}
+.user{color:var(--soft,#b3e3ea);border-top:1px solid var(--outline,#28333e);margin-top:1.1em;padding-top:1.15em}
 .user:first-child{margin-top:0;padding-top:0;border:none}
 .heading{font-size:1.05em}
 .math{display:inline-block;max-width:100%;vertical-align:middle;white-space:nowrap;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;word-break:normal;overflow-wrap:normal}
-.block{display:block;text-align:center;margin:6px 0;padding:6px 0;color:#ebfbff}
+.block{display:block;text-align:center;margin:6px 0;padding:6px 0;color:var(--ink,#ebfbff)}
 .block .katex-display{margin:0;display:inline-block;text-align:left}
 .math .katex{font-size:1.08em}
-.math .katex-error{color:#cce8ec!important;font:0.9em monospace}
+.math .katex-error{color:var(--soft,#cce8ec)!important;font:0.9em monospace}
 .math::-webkit-scrollbar{height:2px}
-.math::-webkit-scrollbar-thumb{background:#438994;border-radius:2px}
-code,pre{color:#b3e3ea;background:#101e22;border-radius:3px;padding:0 2px;font:0.9em monospace}
-pre{white-space:pre-wrap;overflow-wrap:break-word;margin:2px 0;padding:5px;border-left:2px solid #77e7f3}
+.math::-webkit-scrollbar-thumb{background:var(--outline,#438994);border-radius:2px}
+code,pre{color:var(--soft,#b3e3ea);background:var(--panel,#101e22);border-radius:3px;padding:0 2px;font:0.9em monospace}
+pre{white-space:pre-wrap;overflow-wrap:break-word;margin:2px 0;padding:5px;border-left:2px solid var(--accent,#77e7f3)}
 </style>
 <script src="katex.min.js"></script>
 <script src="mhchem.min.js"></script>

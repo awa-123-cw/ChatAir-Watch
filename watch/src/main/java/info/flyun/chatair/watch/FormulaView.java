@@ -86,7 +86,12 @@ public final class FormulaView extends FrameLayout {
         }
         // Only JSON literals enter the page. There is no JavaScript bridge.
         String json = parts.toString().replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
-        String call = "window.typeset(" + json + "," + cssSize + ")";
+        ThemePalette theme=ThemePalette.active;
+        String colors=String.format(java.util.Locale.ROOT,
+                "document.documentElement.style.cssText='--ink:#%06x;--accent:#%06x;--soft:#%06x;--outline:#%06x;--panel:#%06x';",
+                theme.ink&0xffffff,theme.accent&0xffffff,theme.soft&0xffffff,
+                theme.outline&0xffffff,theme.panel2&0xffffff);
+        String call = colors + "window.typeset(" + json + "," + cssSize + ")";
         web = new WebView(context);
         web.setBackgroundColor(Color.TRANSPARENT);
         web.setAlpha(0f);
