@@ -124,18 +124,21 @@ final class CallOutput extends AudioDeviceCallback {
     private static List<LiveAudioPolicy.RouteDevice> policy(List<AudioDeviceInfo> devices){
         List<LiveAudioPolicy.RouteDevice> result=new ArrayList<>();
         for(AudioDeviceInfo device:devices)
-            result.add(new LiveAudioPolicy.RouteDevice(routeType(device),device.getAddress(),device.getId()));
+            result.add(routeDevice(device));
         return result;
     }
     private static AudioDeviceInfo resolve(List<AudioDeviceInfo> devices,LiveAudioPolicy.RouteDevice selected){
         if(selected==null)return null;
         for(AudioDeviceInfo device:devices)
-            if(device.getId()==selected.id||device.getType()==androidType(selected.type)
-                    &&device.getAddress().equals(selected.address))return device;
+            if(device.getId()==selected.id || (Build.VERSION.SDK_INT>=28 && device.getType()==androidType(selected.type)
+                    && selected.address.equals(device.getAddress())))return device;
         return null;
     }
     private static LiveAudioPolicy.RouteDevice routeDevice(AudioDeviceInfo device){
-        return device==null?null:new LiveAudioPolicy.RouteDevice(routeType(device),device.getAddress(),device.getId());
+        if(device==null)return null;
+        // API 23-27 expose a stable device ID but no public route address.
+        String address=Build.VERSION.SDK_INT>=28?device.getAddress():"";
+        return new LiveAudioPolicy.RouteDevice(routeType(device),address,device.getId());
     }
     static LiveAudioPolicy.Type routeType(AudioDeviceInfo device){
         switch(device.getType()){

@@ -6,6 +6,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; font-src 'self' file:; object-src 'none'; base-uri 'none'">
 <link rel="stylesheet" href="katex.min.css">
 <style>
+@font-face{font-family:WatchSilver;src:url(../type/obsidian.ttf)}
+@font-face{font-family:WatchSnow;src:url(../type/snow.ttf)}
+@font-face{font-family:WatchBrass;src:url(../type/ember.ttf)}
+.obsidian body{font-family:WatchSilver,sans-serif}
+.snow body{font-family:WatchSnow,sans-serif}
+.ember body{font-family:WatchBrass,serif}
 html,body{margin:0;background:transparent;color:var(--ink,#edf7f9);font-family:sans-serif;overflow:hidden}
 #math{box-sizing:border-box;width:100%;padding:2px 0 6px;line-height:1.6;white-space:pre-wrap;overflow-wrap:break-word;word-break:break-word}
 strong,.heading{color:var(--accent,#77e7f3);font-weight:600}

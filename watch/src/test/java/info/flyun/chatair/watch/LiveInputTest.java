@@ -39,6 +39,45 @@ public final class LiveInputTest implements MossLive.Listener {
         live.onMessage(null, msg.toString());
     }
 
+    @Test public void speakerTailCannotAnimateTheMicrophoneAfterAnInterruption() {
+        byte[] speaker = {0, 0, 80, 20}; // 5200, full scale at the visual meter
+        byte[] mic = {20, 5}; // 1300
+        live.updateMeter(mic, 0, 2, true, 500);
+        assertEquals(.25f, live.visualLevel(live.visual(), 510), .001f);
+        event("response.audio.started", "run_id", "reply", "turn_id", "1");
+        assertEquals(0, live.visualLevel(live.visual(), 520), 0);
+        live.updateMeter(speaker, 2, 2, false, 525);
+        assertEquals(1, live.visualLevel(live.visual(), 530), .001f);
+        event("input.speech.started");
+        live.updateMeter(speaker, 2, 2, false, 580);
+        assertEquals(.25f, live.visualLevel(live.visual(), 590), .001f);
+        assertEquals(0, live.visualLevel(live.visual(), 601), 0);
+        live.updateMeter(mic, 0, 2, true, 605);
+        event("input.speech.stopped");
+        assertEquals(0, live.visualLevel(live.visual(), 610), 0);
+        assertEquals(0, live.visualLevel(MossLive.MUTED, 610), 0);
+    }
+
+    @Test public void answerMotionTracksAppliedGainEvenForTheHighestSpeakerSteps() {
+        event("response.audio.started", "run_id", "gain", "turn_id", "1");
+        float previous=0;
+        for(int step=8;step<=10;step++){
+            byte[] block=new byte[640];
+            for(int i=0;i<320;i++){
+                int sample=(int)(500*Math.sin(i*Math.PI/16));
+                block[2*i]=(byte)sample;
+                block[2*i+1]=(byte)(sample>>8);
+            }
+            new LiveGain().apply(block,0,block.length,LiveGain.percent(step,true),true);
+            live.updateMeter(block,0,block.length,false,1200);
+            float level=live.visualLevel(live.visual(),1210);
+            OrbFlow flow=new OrbFlow();
+            for(int i=0;i<10;i++)flow.advance(.02f,1,level,live.visual());
+            assertTrue(flow.energy>previous+.15f && flow.energy<=1);
+            previous=flow.energy;
+        }
+    }
+
     @Test public void consecutiveInputsKeepSeparateLocalKeysAndRevisionsInPlace() {
         event("input.speech.started");
         event("input.transcript.updated", "text", "第一次");

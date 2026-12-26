@@ -51,6 +51,7 @@ public final class FormulaView extends FrameLayout {
         super(context);
         this.earlier=earlier;
         fallback = new TextView(context);
+        WatchType.style(fallback,false);
         fallback.setTextSize(textSp);
         fallback.setTextColor(WatchUi.INK);
         fallback.setLineSpacing(0, 1.17f);
@@ -91,7 +92,8 @@ public final class FormulaView extends FrameLayout {
                 "document.documentElement.style.cssText='--ink:#%06x;--accent:#%06x;--soft:#%06x;--outline:#%06x;--panel:#%06x';",
                 theme.ink&0xffffff,theme.accent&0xffffff,theme.soft&0xffffff,
                 theme.outline&0xffffff,theme.panel2&0xffffff);
-        String call = colors + "window.typeset(" + json + "," + cssSize + ")";
+        String call = colors + "document.documentElement.className='" + WatchType.readingFont()
+                + "';window.typeset(" + json + "," + cssSize + ")";
         web = new WebView(context);
         web.setBackgroundColor(Color.TRANSPARENT);
         web.setAlpha(0f);
@@ -201,6 +203,7 @@ public final class FormulaView extends FrameLayout {
 
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             String url = request.getUrl().toString();
+            if (url.matches("file:///android_asset/type/(obsidian|snow|ember)\\.ttf")) return null;
             if (url.startsWith(ROOT) && url.substring(ROOT.length()).matches(
                     "index\\.html|katex\\.min\\.js|mhchem\\.min\\.js|reader\\.js|katex\\.min\\.css|fonts/KaTeX_[A-Za-z-]+\\.woff2")) {
                 return null;
@@ -234,6 +237,11 @@ public final class FormulaView extends FrameLayout {
             old.destroy();
         }
         fallback.setVisibility(VISIBLE);
+    }
+
+    // The native text is already laid out for the first paint, even on WebView devices.
+    void drawUnderGlass(android.graphics.Canvas canvas) {
+        if (fallback.getLayout() != null) fallback.draw(canvas);
     }
 
     public void release() {

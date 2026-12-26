@@ -8,6 +8,8 @@ import static info.flyun.chatair.watch.WatchUi.*;
 /** Refract only the shared artwork. Neither credentials nor messages enter a bitmap. */
 final class Glass extends Drawable {
     private final WatchUi ui;
+    private final GlassField field;
+    private final Shader print;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final RectF box=new RectF(),frame=new RectF();
     private final Path shape=new Path();
@@ -17,7 +19,7 @@ final class Glass extends Drawable {
     private Shader finish;
     private int finishWidth,finishHeight;
     private final float radius,edge;
-    private final boolean lens,primary,hot;
+    private final boolean lens,primary;
     private int alpha=255;
     private final Shader lip,coat,caustic,shine;
     private Bitmap patch,composite;
@@ -37,32 +39,36 @@ final class Glass extends Drawable {
     private Glass(WatchUi ui,int tint,int radius){
         this.ui=ui;this.tint=tint;this.radius=ui.px(radius);
         edge=Math.max(1,ui.px(1.3f));
-        primary=tint==ACCENT;
-        hot=tint==ThemePalette.active.rose;
-        lens=false;
+        field=ui.light;
+        print=ui.illustration==null?null:ui.illustration.ink;
+        primary=tint==palette.accent;
+        boolean home=ui.root!=null && PageTrail.HOME.equals(ui.root.route);
+        lens=field!=null && (radius>=32 || primary || tint==palette.selected ||
+                tint==palette.track || (home && tint==palette.panel));
         if(!lens){lip=coat=caustic=shine=null;return;}
-        ThemePalette theme=ThemePalette.active;
-        int[] tones=primary?new int[]{0xc7000000|(theme.accent&0x00ffffff),
-                0xaa000000|(theme.waveA&0x00ffffff),0xa4000000|(theme.waveB&0x00ffffff),
-                0xbb000000|(theme.waveLight&0x00ffffff)}:
-                hot?new int[]{0xe6000000|(theme.rose&0x00ffffff),0xea000000|(theme.rose&0x00ffffff),
-                        0xea000000|(theme.accent&0x00ffffff),0xe9000000|(theme.rose&0x00ffffff)}:
-                tint==TRACK?new int[]{0xc2000000|(theme.track&0x00ffffff),0xbd000000|(theme.accent&0x00ffffff),
-                        0xbf000000|(theme.waveA&0x00ffffff),0xb2000000|(theme.track&0x00ffffff)}:
-                tint==SELECTED?new int[]{0x77000000|(theme.accent&0x00ffffff),
-                        0x75000000|(theme.selected&0x00ffffff),0x89000000|(theme.accent&0x00ffffff),
-                        0x53000000|(theme.waveB&0x00ffffff)}:
-                new int[]{0x61000000|(theme.panel&0x00ffffff),0x6b000000|(theme.panel2&0x00ffffff),
-                        0x86000000|(theme.background&0x00ffffff),0x56000000|(theme.panel&0x00ffffff)};
-        coat=new LinearGradient(0,0,.09f,1,tones,new float[]{0,.26f,.76f,1},Shader.TileMode.CLAMP);
-        lip=new SweepGradient(0,0,new int[]{0x46000000|(theme.waveA&0x00ffffff),0xd4ffffff,
-                0x16000000|(theme.waveB&0x00ffffff),0x20000000|(theme.waveLight&0x00ffffff),
-                0xf2ffffff,0x53000000|(theme.waveA&0x00ffffff),
-                0x1a000000|(theme.waveB&0x00ffffff),0x46000000|(theme.waveA&0x00ffffff)},
-                new float[]{0,.121f,.31f,.465f,.595f,.718f,.866f,1});
-        caustic=new RadialGradient(0,0,1,new int[]{0x75ffffff,0x35000000|(theme.accent&0x00ffffff),
-                0x00000000|(theme.accent&0x00ffffff)},null,Shader.TileMode.CLAMP);
-        shine=new RadialGradient(0,0,1,0xafffffff,0x00000000|(theme.waveLight&0x00ffffff),Shader.TileMode.CLAMP);
+        boolean snow=palette.id==ThemePalette.PORCELAIN;
+        // Keep a denser central layer behind each label. The rolled shoulders
+        // transmit more of the light field and its moving dispersion.
+        int[] tones;
+        if(primary){
+            tones=snow?new int[]{0x62475b76,0xea203045,0xdf0d182a,0x452b4768}
+                    :new int[]{0x90ffffff,0xd4f4f8ff,0xcdd6e3f4,0x5890adc7};
+        }else if(tint!=palette.panel && tint!=palette.panel2 && tint!=palette.selected){
+            int color=tint&0xffffff;
+            tones=new int[]{0xbd000000|color,0xf2000000|color,0xf2000000|color,0xbe000000|color};
+        }else if(tint==palette.selected){
+            tones=snow?new int[]{0x75e8f4ff,0xd6bcd3ec,0xd0acbfd7,0x61f1f7ff}
+                    :new int[]{0x99637890,0xd53c5068,0xd227354a,0x86445162};
+        }else{
+            tones=snow?new int[]{0x61ffffff,0xa2ffffff,0xb6ecf2fc,0x58cedef1}
+                    :new int[]{0x655e6e83,0xaf313d4e,0xc217202e,0x64415268};
+        }
+        coat=new LinearGradient(0,0,0,1,tones,new float[]{0,.27f,.73f,1},Shader.TileMode.CLAMP);
+        lip=new SweepGradient(0,0,new int[]{0x708399af,0xf5ffffff,0x3e7f98b7,0x82b9cbe4,
+                0xffffffff,0x6bc5d9f8,0xe3faffff,0x708399af},
+                new float[]{0,.094f,.28f,.45f,.575f,.716f,.882f,1});
+        caustic=new RadialGradient(0,0,1,0xa9e6f4ff,0x00a3c6ff,Shader.TileMode.CLAMP);
+        shine=new RadialGradient(0,0,1,0xd8ffffff,0x00e3edff,Shader.TileMode.CLAMP);
     }
     static Drawable surface(WatchUi ui,int tint,int radius){
         return tint==0?ui.bg(0,radius):new Glass(ui,tint,radius);
@@ -124,12 +130,12 @@ final class Glass extends Drawable {
         int w=getBounds().width(),h=getBounds().height();
         if(w<=0 || h<=0)return;
         frame.set(0,0,w,h);
+        if(travelling)return;
         if(!lens || ui.reduced || !(getCallback() instanceof View)){
             flat(c,w,h,corner());return;
         }
         View node=(View)getCallback();
         View button=node;
-        if(travelling)return;
         while(!(node instanceof PageMotion.Screen)){
             ViewParent parent=node.getParent();
             if(!(parent instanceof View)){flat(c,w,h,corner());return;}
@@ -148,58 +154,74 @@ final class Glass extends Drawable {
         }
         render(c,w,h,corner(),screen.getWidth(),screen.getHeight(),screen.strength);
     }
-    // A small shared specular highlight. Blur once on a software canvas, then
-    // slide the cached mask under the rim without sampling private page content.
+    /** One shared, translucent grain tile. No per-frame noise or blur pass. */
     private static final class Frost {
-        static final Bitmap light=make();
-        static Bitmap make(){
-            Bitmap b=Bitmap.createBitmap(96,48,Bitmap.Config.ARGB_8888);
-            Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(Color.WHITE);
-            p.setMaskFilter(new BlurMaskFilter(9,BlurMaskFilter.Blur.NORMAL));
-            new Canvas(b).drawOval(16,16,80,32,p);return b;
+        static final Shader grain=make();
+        private static Shader make(){
+            Bitmap tile=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888);
+            int[] dots=new int[96*96];
+            java.util.Random random=new java.util.Random(23);
+            for(int i=0;i<dots.length;i++){
+                int v=random.nextInt(17)-8;
+                dots[i]=(Math.abs(v)<<24)|(v>0?0xffffff:0);
+            }
+            tile.setPixels(dots,0,96,0,0,96,96);
+            return new BitmapShader(tile,Shader.TileMode.REPEAT,Shader.TileMode.REPEAT);
         }
     }
+    private void material(int w,int h){
+        if(finishWidth==w && finishHeight==h)return;
+        finishWidth=w;finishHeight=h;
+        if(finish==null)finish=createFinish();
+        // Flight resizes the plate every frame. Reuse the gradient in unit space.
+        matrix.setScale(w,h);
+        finish.setLocalMatrix(matrix);
+    }
+    private Shader createFinish(){
+        int[] colors;
+        if(palette.id==ThemePalette.EMBER){
+            colors=primary?new int[]{0xffffe5a3,0xffe19c49,0xffffd680,0xffc37b32}
+                    :tint==palette.selected?new int[]{0xff935522,0xff643c19,0xff522b12,0xff78431c}
+                    :new int[]{0xff54361f,0xff302015,0xff261911,0xff3c291b};
+            return new LinearGradient(0,0,.83f,.48f,colors,new float[]{0,.36f,.76f,1},Shader.TileMode.CLAMP);
+        }
+        if(palette.id==ThemePalette.ULTRAVIOLET){
+            colors=primary?new int[]{0xffffe95e,0xffffc22a,0xffff8f21}
+                    :tint==palette.selected?new int[]{0xff80451d,0xff553019,0xff412412}
+                    :new int[]{0xff37454a,0xff232b30,0xff181e21};
+            return new LinearGradient(0,0,.45f,.86f,colors,null,Shader.TileMode.CLAMP);
+        }
+        int top=palette.id==ThemePalette.CURRENT?0xff29313d:0xfffdfefe;
+        return new LinearGradient(0,0,0,1,top,tint,Shader.TileMode.CLAMP);
+    }
     private void flat(Canvas c,int w,int h,float r){
-        boolean panel=tint==palette.panel || tint==palette.panel2 || tint==palette.selected;
         boolean comic=palette.id==ThemePalette.ULTRAVIOLET;
         boolean gold=palette.id==ThemePalette.EMBER;
-        if((panel || primary) && (finish==null || w!=finishWidth || h!=finishHeight)){
-            finishWidth=w;finishHeight=h;
-            int shine=gold?palette.accent:Color.WHITE;
-            float mix=gold?.12f:comic?0:primary?.04f:.09f;
-            int start=(int)new android.animation.ArgbEvaluator().evaluate(mix,tint,shine);
-            finish=new LinearGradient(0,0,gold?w:0,h,start,tint,Shader.TileMode.CLAMP);
-        }
+        boolean panel=tint==palette.panel || tint==palette.panel2 || ((gold||comic) && tint==palette.selected);
+        boolean textured=panel || ((gold||comic)&&primary);
+        if(textured)material(w,h);
         paint.setStyle(Paint.Style.FILL);paint.setColor(tint);paint.setAlpha(alpha);
-        paint.setShader(finish);
-        if(comic && (panel || primary) && w>h){
-            float d=Math.min(h*.20f,ui.px(13));
-            shape.rewind();shape.moveTo(d,2);shape.lineTo(w-2,2);shape.lineTo(w-2,h-d);
-            shape.lineTo(w-d,h-2);shape.lineTo(2,h-2);shape.lineTo(2,d);shape.close();
-            c.drawPath(shape,paint);paint.setShader(null);paint.setColor(primary?palette.dark:palette.accent);
-            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(edge*1.6f);paint.setAlpha(alpha*3/4);c.drawPath(shape,paint);
-            paint.setStyle(Paint.Style.FILL);paint.setAlpha(alpha/2);
-            for(int i=0;i<4;i++)for(int j=0;j<4-i;j++)c.drawCircle(w-7-i*5,7+j*5,1.6f-i*.28f,paint);
-        }else{
-            c.drawRoundRect(0,0,w,h,r,r,paint);paint.setShader(null);
-            if(panel || primary){
-                if(!comic && !gold && !ui.reduced && h>12){
-                    int save=c.save();shape.rewind();shape.addRoundRect(0,0,w,h,r,r,Path.Direction.CW);c.clipPath(shape);
-                    float x=w*(.29f+(fingerX-.29f)*pressure),y=h*(.04f+fingerY*pressure*.6f);
-                    box.set(x-w*.54f,y-h*.68f,x+w*.54f,y+h*.68f);
-                    image.setAlpha((int)(alpha*(.23f+.4f*pressure)));c.drawBitmap(Frost.light,null,box,image);c.restoreToCount(save);
-                }
-                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(edge);
-                paint.setColor(gold?palette.accent:palette.ink);paint.setAlpha((int)(alpha*(gold?.45f:.14f)));
-                c.drawRoundRect(1,1,w-1,h-1,r,r,paint);
-                if(gold && w>h){
-                    paint.setAlpha(alpha/3);paint.setStrokeWidth(1);
-                    c.drawRoundRect(4,4,w-4,h-4,Math.max(0,r-3),Math.max(0,r-3),paint);
-                    for(int i=0;i<5;i++)c.drawLine(w*.5f+(i-2)*6,4,w*.5f+(i-2)*6,i==2?10:7,paint);
-                }
-            }
+        paint.setShader(textured?finish:null);
+        boolean cut=comic && (panel||primary) && w>h;
+        if(cut){
+            HomeArt.cutCorners(shape,w,h,Math.min(h*.20f,ui.px(13)));
+            c.drawPath(shape,paint);
+        }else c.drawRoundRect(0,0,w,h,r,r,paint);
+        if(textured && (gold || comic)){
+            paint.setShader(comic?print:Frost.grain);
+            if(cut)c.drawPath(shape,paint);else c.drawRoundRect(0,0,w,h,r,r,paint);
         }
-        if(pressure>0){paint.setStyle(Paint.Style.FILL);paint.setColor(palette.waveLight);paint.setAlpha((int)(pressure*alpha*.15f));c.drawRoundRect(0,0,w,h,r,r,paint);}
+        paint.setShader(null);
+        if(pressure>0){
+            paint.setColor(palette.waveLight);paint.setAlpha((int)(pressure*alpha*.18f));
+            if(cut)c.drawPath(shape,paint);else c.drawRoundRect(0,0,w,h,r,r,paint);
+        }
+        if(textured){
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(edge);
+            paint.setColor(gold?0xffffc678:comic?((primary||tint==palette.selected)?0xffffe971:0xffd19a4e):palette.ink);
+            paint.setAlpha((int)(alpha*(gold?(tint==palette.selected?.93f:.52f):comic?.76f:.09f)));
+            if(cut)c.drawPath(shape,paint);else c.drawRoundRect(1,1,w-1,h-1,r,r,paint);
+        }
         if(outlined)border(c,w,h,r);
     }
     private void border(Canvas c,float w,float h,float r){
@@ -224,17 +246,18 @@ final class Glass extends Drawable {
         }else if(lens && !ui.reduced){
             // Composite only the travelling lens. A fullscreen software layer used to
             // clear and upload an entire phone display even after the lens had faded.
-            GlassField.Surface s=ui.light.travel;
-            ui.light.sample(s.patch,frame.left,frame.top,w,h,sw,sh,r,pressure,fingerX,fingerY);
+            GlassField.Surface s=field.travel;
+            s.prepare(w,h,sw,sh);
+            field.sample(s.patch,s.patchBounds,frame.left,frame.top,w,h,sw,sh,r,pressure,fingerX,fingerY);
             local.set(0,0,w,h);
             if(!c.isHardwareAccelerated()){
                 if(opacity<1)c.saveLayerAlpha(0,0,w,h,Math.round(255*opacity));
-                finishLens(c,w,h,r,strength,s.patch);
+                finishLens(c,w,h,r,strength,s.patch,s.patchBounds);
                 c.restoreToCount(saved);
                 return;
             }
             s.begin(w,h);
-            finishLens(s.canvas,w,h,r,strength,s.patch);
+            finishLens(s.canvas,w,h,r,strength,s.patch,s.patchBounds);
             s.canvas.restore();
             image.setAlpha(Math.round(255*opacity));
             // Keep a single texture sampler for contact, expansion and the fade.
@@ -252,8 +275,8 @@ final class Glass extends Drawable {
         if(patch==null){
             // The source field is fixed resolution. On a tall phone, keep 1.5x
             // oversampling of its texels without oversampling the panel's pixels.
-            int cols=Math.min(GlassOptics.MAX_W,Math.max(4,Math.round(w*Math.min(.78f,1.5f*GlassOptics.W/sw))));
-            int rows=Math.min(GlassOptics.MAX_H,Math.max(4,Math.round(h*Math.min(.78f,1.5f*GlassOptics.H/sh))));
+            int cols=GlassField.sampleColumns(w,sw);
+            int rows=GlassField.sampleRows(h,sh);
             patch=Bitmap.createBitmap(cols,rows,Bitmap.Config.ARGB_8888);
             patch.setDensity(Bitmap.DENSITY_NONE);
             composite=Bitmap.createBitmap(Math.min(360,(int)w),Math.min(156,(int)h),Bitmap.Config.ARGB_8888);
@@ -261,7 +284,7 @@ final class Glass extends Drawable {
         }
         if(frame.left!=lastX || frame.top!=lastY || frame.width()!=lastW || frame.height()!=lastH ||
                 sw!=lastSw || sh!=lastSh || lastRadius!=r){
-            ui.light.sample(patch,frame.left,frame.top,frame.width(),frame.height(),sw,sh,r,pressure,fingerX,fingerY);
+            field.sample(patch,null,frame.left,frame.top,frame.width(),frame.height(),sw,sh,r,pressure,fingerX,fingerY);
             dirty=true;
             lastX=frame.left;lastY=frame.top;lastW=frame.width();lastH=frame.height();lastSw=sw;lastSh=sh;lastRadius=r;
         }
@@ -272,40 +295,41 @@ final class Glass extends Drawable {
             dirty=false;lastStrength=strength;
             composite.eraseColor(Color.TRANSPARENT);
             optical.save();optical.scale(composite.getWidth()/w,composite.getHeight()/h);
-            finishLens(optical,w,h,r,strength,patch);
+            finishLens(optical,w,h,r,strength,patch,null);
             optical.restore();
         }
         target.drawBitmap(composite,null,local,image);
     }
-    private void finishLens(Canvas c,float w,float h,float r,float strength,Bitmap sample){
+    private void finishLens(Canvas c,float w,float h,float r,float strength,Bitmap sample,Rect region){
         float inset=edge*.63f;
         box.set(inset,inset,w-inset,h-inset);
         shape.rewind();shape.addRoundRect(box,r,r,Path.Direction.CW);
         int saved=c.save();c.clipPath(shape);
         paint.setShader(null);paint.setStyle(Paint.Style.FILL);
         paint.setAlpha((int)(alpha*(.49f+.51f*strength)));
-        c.drawBitmap(sample,null,local,paint);
+        c.drawBitmap(sample,region,local,paint);
         matrix.setScale(w,h);coat.setLocalMatrix(matrix);
         paint.setShader(coat);paint.setAlpha(alpha);c.drawRect(box,paint);
-        float x=w*(.23f+(fingerX-.23f)*pressure),y=h*(-.52f+(fingerY+.52f)*pressure);
+        paint.setShader(Frost.grain);paint.setAlpha(alpha);c.drawRect(box,paint);
+        float x=w*(.23f+(fingerX-.23f)*pressure),y=h*(-.25f+(fingerY+.25f)*pressure);
         float size=Math.min(w,h)*.87f;
-        matrix.setScale(1.58f*size,size);matrix.postTranslate(x,y);shine.setLocalMatrix(matrix);
-        paint.setShader(shine);paint.setAlpha((int)((.43f+pressure*(primary?.21f:-.08f))*alpha));
+        matrix.setScale(1.65f*size,size*.64f);matrix.postTranslate(x,y);shine.setLocalMatrix(matrix);
+        paint.setShader(shine);paint.setAlpha((int)((.35f+.23f*pressure)*alpha));
         c.drawRect(box,paint);
         if(spill>0){
             matrix.setScale(size,1.4f*size);matrix.postTranslate(spillX,spillY);shine.setLocalMatrix(matrix);
             paint.setAlpha((int)(alpha*spill*.37f));c.drawRect(box,paint);
         }
-        matrix.setScale(1.08f*h,.39f*h);matrix.postTranslate(w*.79f-(x-.23f*w)*.49f,h*(1.28f-.12f*pressure));
+        matrix.setScale(1.08f*h,.39f*h);matrix.postTranslate(w*.79f-(x-.23f*w)*.49f,h*(1.16f-.1f*pressure));
         caustic.setLocalMatrix(matrix);
         paint.setShader(caustic);paint.setAlpha(alpha);c.drawRect(box,paint);
         paint.setShader(null);paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(edge*7f);paint.setColor(ThemePalette.active.orbDark);paint.setAlpha((int)(alpha*(primary?.08f:.13f)));
+        paint.setStrokeWidth(edge*5.6f);paint.setColor(0xff395679);paint.setAlpha((int)(alpha*.12f));
         c.drawRoundRect(box,r,r,paint);
-        paint.setStrokeWidth(edge*2.7f);paint.setColor(ThemePalette.active.waveLight);paint.setAlpha((int)(alpha*.14f));
+        paint.setStrokeWidth(edge*2.3f);paint.setColor(Color.WHITE);paint.setAlpha((int)(alpha*.21f));
         c.drawRoundRect(box,r,r,paint);c.restoreToCount(saved);
         matrix.setRotate(pressure*(fingerX-.5f)*54);matrix.postTranslate(w/2,h/2);lip.setLocalMatrix(matrix);
-        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(edge);paint.setShader(lip);
+        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(edge*1.1f);paint.setShader(lip);
         paint.setAlpha(alpha);c.drawRoundRect(box,r,r,paint);
         if(outlined)border(c,w,h,r);
     }

@@ -14,7 +14,6 @@ import android.widget.TextView;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.LongConsumer;
 
 import static info.flyun.chatair.watch.WatchUi.*;
 import static info.flyun.chatair.watch.ChatHistory.*;
@@ -22,6 +21,8 @@ import static info.flyun.chatair.watch.WatchStore.Turn;
 
 /** Conversation navigation. Only a bounded page of turns and a single formula view are mounted. */
 final class ChatPages {
+    public interface LongResult { void accept(long value); }
+
     private final MainActivity ui;
     private final Map<String,Bookmark> marks = new HashMap<>();
     private String selected;
@@ -100,13 +101,13 @@ final class ChatPages {
         });
     }
 
-    void resetContext(String thread,LongConsumer done){
+    void resetContext(String thread,LongResult done){
         if(saving)return;
         long[] boundary={0};
         change(()->boundary[0]=store().resetContext(thread),()->done.accept(boundary[0]));
     }
 
-    void undoResetContext(String thread,LongConsumer done){
+    void undoResetContext(String thread,LongResult done){
         if(saving)return;
         long[] boundary={-1};
         change(()->boundary[0]=store().undoResetContext(thread),()->done.accept(boundary[0]));

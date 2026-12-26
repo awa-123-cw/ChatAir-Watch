@@ -294,6 +294,7 @@ final class Conversation {
         ui.onLeave=()->{
             stop();cancelScroll();remember();ui.voice.cancel();
             owner=null;editor=null;active=null;live=null;notes=null;rows=null;
+            pendingRetry=retryOriginal=null;activeRetry=false;
             send=cancel=voice=skip=null;
             contextLabel=contextAction=null;
         };
@@ -405,18 +406,19 @@ final class Conversation {
         if(ui.formula!=null){ui.formula.release();ui.formula=null;}
         ui.content.removeAllViews();
     }
-    private void render(){
+    private void render(){render(rows);}
+    private void render(List<Turn> visible){
         clear();
         retryControl=null;
         int first=total-offset-rows.size()+1;
         if(first>1)ui.full("更早记录",null,SOFT,PANEL2,()->page(offset+rows.size()));
         boolean math=false;
-        for(Turn t:rows)if(FormulaText.containsMath(t.question)||FormulaText.containsMath(t.body)){math=true;break;}
+        for(Turn t:visible)if(FormulaText.containsMath(t.question)||FormulaText.containsMath(t.body)){math=true;break;}
         if(math){
             ui.motion.releasePreviousFormula();
-            ui.formula=new FormulaView(ui,new FormulaText(rows,first),ui.sp(ui.bodySize()),true,null,editor!=null);
+            ui.formula=new FormulaView(ui,new FormulaText(visible,first),ui.sp(ui.bodySize()),true,null,editor!=null);
             ui.content.addView(ui.formula,ui.box(MATCH,WRAP));
-        }else for(Turn t:rows){
+        }else for(Turn t:visible){
             bubble(t.question);
             ui.para(t.speaker+(t.partial?" · 部分回答":""),20,ACCENT);
             TextView answer=ui.para("",ui.bodySize(),INK);
@@ -427,7 +429,8 @@ final class Conversation {
             ui.full("较新记录",null,SOFT,PANEL2,()->page(Math.max(0,offset-CHAT_PAGE)));
             if(offset>CHAT_PAGE)ui.full("回到最新",null,ACCENT,PANEL2,()->page(0));
         }
-        if(api==null)addRetryControl();
+        // A newly inserted answer gets its retry control in the save callback, after it has an ID.
+        if(api==null && (active==null || active.saved))addRetryControl();
     }
 
     private void addRetryControl(){
@@ -449,12 +452,12 @@ final class Conversation {
         Turn latest=pendingRetry!=null?pendingRetry:
                 rows!=null&&!rows.isEmpty()?rows.get(rows.size()-1):null;
         if(latest==null){ui.notice("没有可重试的问题");return;}
-        pendingRetry=latest;send();
+        send(latest);
     }
 
-    void send(){
+    void send(){send(pendingRetry);}
+    private void send(Turn replacing){
         if(editor==null || api!=null || ui.voice.busy())return;
-        Turn replacing=pendingRetry;
         boolean retrying=replacing!=null;
         String question=retrying?replacing.question:draft().trim();
         if(question.isEmpty()){ui.notice("请先输入消息");ui.keyboard(editor);return;}
@@ -472,7 +475,8 @@ final class Conversation {
             turn.parentThread=replacing.parentThread;
             retryOriginal=replacing;activeRetry=true;
         }else{turn.parentThread=prior;retryOriginal=null;activeRetry=false;}
-        if(turn.speaker==null||turn.speaker.isEmpty())turn.speaker=speaker();
+        // New turns start with the default label. Record the selected role before saving.
+        if(!retrying||turn.speaker==null||turn.speaker.isEmpty())turn.speaker=speaker();
         active=turn;
         turn.modelProvider=pendingModel.provider;turn.modelModel=pendingModel.model;
         Reasoning prefs=ui.db.reasoning();
@@ -486,10 +490,10 @@ final class Conversation {
         }
         else{
             if(!retrying)drafts.remove(prior);
-            if(retrying&&replacing.saved&&!rows.isEmpty()&&rows.get(rows.size()-1).id==replacing.id){
-                rows.remove(rows.size()-1);render();
-            }
-            if(rows.size()>=CHAT_PAGE || notes!=null || failed){
+            if(retrying&&replacing.saved){
+                // Keep the original in the page until its replacement has an answer.
+                render(rows.subList(0,rows.size()-1));
+            }else if(rows.size()>=CHAT_PAGE || notes!=null || failed){
                 while(rows.size()>=CHAT_PAGE)rows.remove(0);
                 render();
             }
@@ -505,7 +509,7 @@ final class Conversation {
             message.animate().translationY(0).translationX(0).alpha(1).scaleX(1).scaleY(1)
                     .setInterpolator(new android.view.animation.OvershootInterpolator(.85f)).setDuration(290).start();
         }
-        ui.para(speaker(),20,ACCENT);
+        ui.para(turn.speaker,20,ACCENT);
         notes=prefs.show?new ThoughtCard(ui,turn):null;
         live=ui.para("等待回复…",ui.bodySize(),MUTED);
         preview=new ReplyPreview(ui,live);
@@ -517,7 +521,7 @@ final class Conversation {
             if(api!=client)return;
             turn.thought=thought;
             if(notes!=null)notes.update(thought,!done && body.isEmpty());
-            if(done){finish(body,error);return;}
+            if(done){finish(body,error,error==null);return;}
             if(!revealing && pump.canReveal()){
                 revealing=true;
                 cancel.setContentDescription("显示全文");
@@ -561,10 +565,10 @@ final class Conversation {
         }
         api.cancel();
         if(notes!=null)notes.update(active.thought,false);
-        finish(body,warning);
+        finish(body,warning,false);
     }
-    private void finish(String body,String warning){
-        preview.finish();preview=null;
+    private void finish(String body,String warning,boolean settle){
+        ReplyPreview last=preview;preview=null;
         if(revealing){
             LinearLayout button=(LinearLayout)cancel;
             button.removeAllViews();button.addView(ui.icon("stop",ACCENT),ui.box(29,29));
@@ -573,9 +577,10 @@ final class Conversation {
         api=null;pump=null;
         send.setVisibility(View.VISIBLE);cancel.setVisibility(View.GONE);
         if(body.trim().isEmpty()){
+            last.finish();
             failed=true;
-            if(activeRetry&&retryOriginal!=null&&retryOriginal.saved){
-                rows.add(retryOriginal);render();ui.notice(warning==null?"未收到回答":warning);
+            if(activeRetry&&active.saved){
+                render();ui.notice(warning==null?"未收到回答":warning);
                 retryOriginal=null;activeRetry=false;return;
             }
             pendingRetry=activeRetry&&retryOriginal!=null?retryOriginal:active;
@@ -601,23 +606,25 @@ final class Conversation {
             addContextControl();
         }
         active.body=body;active.partial=warning!=null;
-        if(activeRetry&&retryOriginal!=null&&retryOriginal.saved){
-            retryOriginal.body=body;retryOriginal.partial=warning!=null;
-            retryOriginal.speaker=active.speaker;
-            ui.chats.replace(retryOriginal);
-            rows.add(retryOriginal);
-            int y=follow?-1:ui.scroll.getScrollY();
-            render();if(y>=0)ui.restore(y);
-            pendingRetry=null;retryOriginal=null;activeRetry=false;
-            send.setVisibility(View.VISIBLE);cancel.setVisibility(View.GONE);
-            failed=false;
-            addRetryControl();
-            editor.setHint(!role.isEmpty()?"发给"+speaker()+"…":MainActivity.FREE.equals(mode)?"写消息…":MainActivity.hint(mode));
-            return;
+        boolean replacing=activeRetry&&active.saved;
+        if(replacing){
+            // The streamed turn already has the original ID and owns the live thought card.
+            ui.chats.replace(active);
+            rows.set(rows.size()-1,active);
+        }else{
+            Turn turn=active;
+            View page=owner;
+            ui.chats.save(turn,()->{
+                if(page!=ui.root)return;
+                if(turn.saved&&contextUndo>=0){contextUndo=-1;updateContextControl();}
+                addRetryControl();
+            });
+            total++;
+            rows.add(turn);
         }
-        ui.chats.save(active,()->{if(owner==ui.root)addRetryControl();});total++;rows.add(active);
         live.animate().cancel();live.setAlpha(1);live.setTranslationY(0);
         boolean equation=FormulaText.containsMath(body),questionMath=FormulaText.containsMath(active.question);
+        if(equation || questionMath || !settle)last.finish();
         if((questionMath || equation) && notes!=null && !active.thought.isEmpty()){
             // The card belongs between the speaker and this answer. Keep the native
             // turn in place instead of appending the card after a transcript WebView.
@@ -645,10 +652,12 @@ final class Conversation {
             if(!pinned)ui.restore(y);
         }else{
             live.setTextColor(INK);live.setText(MainActivity.readable(body));live.setTextIsSelectable(true);
+            if(settle)last.settle();
             ui.space(20);
         }
         if(warning!=null)ui.para(warning,21,ROSE);
         pendingRetry=null;retryOriginal=null;activeRetry=false;
+        if(replacing&&retryControl==null)addRetryControl();
         editor.setHint(!role.isEmpty()?"发给"+speaker()+"…":MainActivity.FREE.equals(mode)?"写消息…":MainActivity.hint(mode));
     }
 

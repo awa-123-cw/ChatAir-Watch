@@ -2,29 +2,29 @@ package info.flyun.chatair.watch;
 
 import android.text.Editable;
 import android.graphics.text.LineBreaker;
-import android.text.Spanned;
-import android.text.style.ForegroundColorSpan;
+import android.text.TextUtils;
 import android.widget.TextView;
 
 /** Append ordinary deltas to a DynamicLayout. Only reparse when delimiters can change the preview. */
 final class ReplyPreview {
     private final TextView view;
-    private final MainActivity ui;
-    private final ForegroundColorSpan fresh=new ForegroundColorSpan(ThemePalette.active.accent);
-    private final ForegroundColorSpan settling=new ForegroundColorSpan(ThemePalette.active.soft);
-    private final Runnable clearTint=this::clearTint;
-    private final FormulaText.Stream formulas=new FormulaText.Stream();
+    private final ReplyInk ink;
+    private FormulaText.Stream formulas=new FormulaText.Stream();
     private String raw="";
     private Editable buffer;
     private boolean markup,math;
 
     ReplyPreview(MainActivity ui,TextView view){
-        this.ui=ui;this.view=view;
+        this.view=view;ink=new ReplyInk(ui,view);
         if(android.os.Build.VERSION.SDK_INT>=29)view.setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE);
     }
     void show(String body){
-        if(body==raw || body.length()==raw.length())return;
-        int start=raw.length(),check=Math.max(0,start-3);
+        if(raw.equals(body))return;
+        boolean append=body.startsWith(raw);
+        if(!append){
+            finish();formulas=new FormulaText.Stream();markup=math=false;
+        }
+        int start=append?raw.length():0,check=Math.max(0,start-3);
         String tail=body.substring(check);
         markup|=tail.contains("**");
         math|=tail.indexOf('$')>=0 || tail.indexOf('\\')>=0;
@@ -32,14 +32,14 @@ final class ReplyPreview {
         // a new parse because a single character can complete an unfinished group.
         boolean reparse=math || (markup && tail.indexOf('*')>=0);
         int old=buffer==null?0:buffer.length();
-        int prev=buffer==null?-1:buffer.getSpanStart(fresh);
-        clearTint();
         if(buffer==null || reparse){
             String text=math?formulas.preview(body):body;
             CharSequence display=markup?MainActivity.readable(text):text;
+            int common=0,limit=Math.min(old,display.length());
+            while(common<limit && buffer.charAt(common)==display.charAt(common))common++;
+            // Closing emphasis or a formula may replace already-read characters.
+            if(common<old){ink.finish();append=false;}
             if(buffer!=null && !markup){
-                int common=0,limit=Math.min(old,text.length());
-                while(common<limit && buffer.charAt(common)==text.charAt(common))common++;
                 if(common<old || common<text.length())buffer.replace(common,old,text,common,text.length());
             }else{
                 view.setTextColor(WatchUi.INK);
@@ -48,17 +48,16 @@ final class ReplyPreview {
             }
         }else buffer.append(body,start,body.length());
         raw=body;
-        int end=buffer.length();
-        if(ui.waveEnabled && end>old){
-            if(prev>=0 && prev<old)buffer.setSpan(settling,prev,old,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            if(!Character.isLowSurrogate(buffer.charAt(old)))
-                buffer.setSpan(fresh,old,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            view.postDelayed(clearTint,96);
-        }
+        if(append)ink.append(old);
     }
-    private void clearTint(){
-        view.removeCallbacks(clearTint);
-        if(buffer!=null){buffer.removeSpan(fresh);buffer.removeSpan(settling);}
+
+    /** A terminal packet can contain new text. Keep its native selectable buffer intact. */
+    void settle(){
+        int from=buffer==null?0:buffer.length();
+        if(from==0 || view.length()>=from && TextUtils.regionMatches(buffer,0,view.getText(),0,from))
+            ink.append(from);
+        else ink.finish();
+        buffer=null;
     }
-    void finish(){clearTint();buffer=null;}
+    void finish(){ink.finish();buffer=null;}
 }

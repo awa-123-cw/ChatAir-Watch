@@ -152,10 +152,25 @@ final class ChatHistoryTest {
                         "undo restores prior history");
                 check(h.undoResetContext("a") == -1, "undo without a reset is a no-op");
                 h.resetContext("a");
+                h.save(new Turn("数学", "没有正文", "a"));
+                check(h.chat("a").contextUndo == 0, "empty reply retained the undo action");
+                Turn retry = h.messages("a", 0, 1).get(0);
+                retry.body = "A2 retry";
+                retry.thought = "summary only";
+                retry.thoughtExpanded = true;
+                h.replace(retry);
+                Turn stored = h.messages("a", 0, 1).get(0);
+                check(stored.id == retry.id && stored.body.equals(retry.body) && h.chat("a").turns == 2,
+                        "retry replaced the existing answer");
+                check(stored.thought.isEmpty() && !stored.thoughtExpanded, "retry summary stayed transient");
+                check(h.chat("a").contextUndo == 0 && h.context("a", 6).isEmpty(),
+                        "replacing an old answer did not add a new context turn");
 
                 Turn q3 = new Turn("数学", "Q3", "a");
                 q3.body = "A3";
                 h.save(q3);
+                check(h.chat("a").contextStart == boundary && h.chat("a").contextUndo == -1
+                        && h.undoResetContext("a") == -1, "new turn consumed only the undo action");
                 check(h.context("a", 6).equals(Arrays.asList("Q3","A3")), "post-reset context only new turn");
                 Turn q4 = new Turn("数学", "Q4", "a");
                 q4.body = "A4";
@@ -174,6 +189,10 @@ final class ChatHistoryTest {
                 check(h.context("a", 6).equals(Arrays.asList("Q3","A3","Q4","A4")),
                         "second reset undo keeps post-first-reset conversation");
                 h.resetContext("a");
+            }
+            try (ChatHistory h = new ChatHistory(context, prefs, file)) {
+                check(h.chat("a").contextUndo == 2 && h.context("a").isEmpty(),
+                        "unused undo persisted after restart");
                 Turn q5 = new Turn("数学", "Q5", "a");
                 q5.body = "A5";
                 h.save(q5);
@@ -181,8 +200,8 @@ final class ChatHistoryTest {
             try (ChatHistory h = new ChatHistory(context, prefs, file)) {
                 check("deepseek".equals(h.chat("a").modelProvider)
                         && "deepseek-v4.1-flash".equals(h.chat("a").modelName), "model persisted after restart");
-                check(h.chat("a").contextStart > 0 && h.chat("a").contextUndo == 2,
-                        "context boundary and undo persisted after restart");
+                check(h.chat("a").contextStart > 0 && h.chat("a").contextUndo == -1,
+                        "restart retained the boundary without reviving a consumed undo");
                 check(h.messages("a", 0, 20).size() == 5, "restart kept all messages");
                 check(h.context("a", 6).equals(Arrays.asList("Q5","A5")), "restart context respects boundary");
                 check(h.context("b", 6).equals(Arrays.asList("Qb","Ab")), "restart reset isolation");
@@ -192,6 +211,8 @@ final class ChatHistoryTest {
             results.putBoolean("threadModelIsolation", true);
             results.putBoolean("contextReset", true);
             results.putBoolean("contextResetPersisted", true);
+            results.putBoolean("contextUndoExpiresOnInsert", true);
+            results.putBoolean("retrySummaryTransient", true);
         } finally {
             prefs.edit().clear().apply();
             context.deleteDatabase(file);

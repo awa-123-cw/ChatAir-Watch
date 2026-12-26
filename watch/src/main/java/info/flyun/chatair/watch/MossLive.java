@@ -63,8 +63,16 @@ final class MossLive extends WebSocketListener {
         return !muted && speaking && !backchannel && (stage==USER ||
                 (stage==THINK && softenUntil!=0 && System.nanoTime()-softenUntil<0));
     }
+    // Capture and playback arrive on independent threads. A buffered speaker
+    // write after an interruption must never look like a new microphone onset.
     volatile float level;
-    volatile long meterTime;
+    private volatile float micLevel;
+    private volatile long speakerAt,micAt;
+    float visualLevel(int state,long now){
+        if(state==ANSWER)return now-speakerAt<100?level:0;
+        if(state==LISTEN || state==USER)return now-micAt<100?micLevel:0;
+        return 0;
+    }
     MossLive(Listener listener,String prompt,String voice){this(listener,prompt,voice,true);}
     MossLive(Listener listener,String prompt,String voice,boolean media){
         this.listener=listener;this.prompt=prompt;initialVoice=voice;
@@ -296,13 +304,17 @@ final class MossLive extends WebSocketListener {
         context=null;
     }
     void meter(byte[] pcm,int offset,int size){
+        updateMeter(pcm,offset,size,false,SystemClock.uptimeMillis());
+    }
+    void updateMeter(byte[] pcm,int offset,int size,boolean microphone,long now){
         long sum=0;int n=0;
         for(int i=offset;i+1<offset+size;i+=16){
             int sample=(pcm[i]&255)|(pcm[i+1]<<8);
             sum+=(long)sample*sample;n++;
         }
-        level=(float)Math.min(1,Math.sqrt(sum/(double)Math.max(1,n))/5200);
-        meterTime=SystemClock.uptimeMillis();
+        float value=(float)Math.min(1,Math.sqrt(sum/(double)Math.max(1,n))/5200);
+        if(microphone){micLevel=value;micAt=now;}
+        else{level=value;speakerAt=now;}
     }
     // Audio events can precede speaker initialization. Always signal readiness to the UI.
     synchronized boolean markSpeakerReady(){
@@ -353,7 +365,8 @@ final class MossLive extends WebSocketListener {
                         if(++stable>=10){failures=0;stable=0;}
                         // Keep sending 16 kHz silence during local playback for server turn timing.
                         boolean protectedFrame=player.echoGuard.protect(block,n,SystemClock.elapsedRealtime());
-                        if(!protectedFrame && (!speaking || stage==USER))meter(block,0,n);
+                        if(!protectedFrame && (!speaking || stage==USER))
+                            updateMeter(block,0,n,true,SystemClock.uptimeMillis());
                         WebSocket ws=socket;
                         if(ws==null){fail("连接已断开");return;}
                         if(ws.queueSize()>64000 || !ws.send(ByteString.of(block,0,n))){

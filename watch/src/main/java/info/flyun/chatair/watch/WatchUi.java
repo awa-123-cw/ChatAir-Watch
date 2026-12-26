@@ -5,13 +5,9 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.res.ColorStateList;
 import android.database.ContentObserver;
 import android.provider.Settings;
-import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.os.*;
 import android.text.*;
 import android.util.TypedValue;
@@ -38,6 +34,7 @@ abstract class WatchUi extends Activity {
     PageMotion.Screen root;
     PageMotion motion;
     GlassField light;
+    HomeArt illustration;
     GlassTouch contact;
     boolean reduced;
     private FrameLayout stage;
@@ -62,7 +59,6 @@ abstract class WatchUi extends Activity {
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         db=new WatchStore(this);
-        applyTheme(ThemePalette.get(db.prefs.getInt("theme",ThemePalette.CURRENT)));
         crown=new CrownController(this);
         if(Build.VERSION.SDK_INT>=28){
             WindowManager.LayoutParams flags=getWindow().getAttributes();
@@ -73,6 +69,7 @@ abstract class WatchUi extends Activity {
         }
         scale=Math.min(getResources().getDisplayMetrics().widthPixels/378f,
                 getResources().getDisplayMetrics().density * 1.48f);
+        applyTheme(ThemePalette.get(db.prefs.getInt("theme",ThemePalette.CURRENT)));
         stage=new FrameLayout(this);
         stage.setBackgroundColor(ThemePalette.active.background);
         motion=new PageMotion(this,stage);
@@ -106,7 +103,9 @@ abstract class WatchUi extends Activity {
         INK=theme.ink;MUTED=theme.muted;ACCENT=theme.accent;SOFT=theme.soft;
         PANEL=theme.panel;PANEL2=theme.panel2;DARK=theme.dark;SELECTED=theme.selected;
         OUTLINE=theme.outline;TRACK=theme.track;ROSE=theme.rose;
-        light=new GlassField(theme);
+        boolean glass=theme.id==ThemePalette.CURRENT || theme.id==ThemePalette.PORCELAIN;
+        light=glass?new GlassField(getResources(),theme.id==ThemePalette.PORCELAIN):null;
+        illustration=glass?null:new HomeArt(this,theme.id);
         if(stage!=null)stage.setBackgroundColor(theme.background);
         if(Build.VERSION.SDK_INT>=21){
             getWindow().setStatusBarColor(theme.background);
@@ -170,7 +169,7 @@ abstract class WatchUi extends Activity {
         v.setTextColor(color);v.setTextSize(TypedValue.COMPLEX_UNIT_PX,px(size));
         v.setIncludeFontPadding(false);
         v.setGravity(Gravity.CENTER_VERTICAL);
-        if(bold)v.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        WatchType.style(v,bold);
         v.setText(text);
         v.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);
         return v;
@@ -222,7 +221,8 @@ abstract class WatchUi extends Activity {
     }
     final void item(String title,String value,int color,Runnable fn){
         LinearLayout b=row();b.setPadding(px(21),0,px(15),0);
-        TextView name=label(title,25,INK,ThemePalette.active.id==ThemePalette.PORCELAIN);name.setSingleLine();name.setEllipsize(TextUtils.TruncateAt.END);
+        TextView name=label(title,25,INK,ThemePalette.active.id==ThemePalette.ULTRAVIOLET);
+        name.setSingleLine();name.setEllipsize(TextUtils.TruncateAt.END);
         b.addView(name,weight(MATCH));
         if(value!=null){
             TextView state=label(value,21,color,true);state.setMaxWidth(px(128));
@@ -249,6 +249,7 @@ abstract class WatchUi extends Activity {
         else flags|=InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
         if(secret) flags|=InputType.TYPE_TEXT_VARIATION_PASSWORD;
         e.setInputType(flags);
+        if(!secret)WatchType.style(e,false);
         e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(multi?4096:1024)});
         e.setMinHeight(px(multi?142:75));
         if(multi){e.setMaxLines(8);e.setGravity(Gravity.TOP|Gravity.START);}
@@ -314,8 +315,11 @@ abstract class WatchUi extends Activity {
         root=motion.open(route,(getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         probe=null;signals=0;back=up;
-        layout=col();layout.setFocusableInTouchMode(true);
+        PageMotion.Screen screen=root;
+        layout=title!=null && light!=null?new FrostedLayout(this,screen):col();
+        layout.setFocusableInTouchMode(true);
         if(Build.VERSION.SDK_INT>=26)layout.setDefaultFocusHighlightEnabled(false);
+        root.controls=layout;
         root.addView(layout,new FrameLayout.LayoutParams(MATCH,MATCH));layout.requestFocus();
         LinearLayout top=row();
         header=title==null?null:top;
@@ -333,11 +337,11 @@ abstract class WatchUi extends Activity {
                 if(view==layout)adjustTop(top,b-t);
             });
         }
-        PageMotion.Screen screen=root;
         scroll=new ScrollView(this){
             @Override protected void onScrollChanged(int x,int y,int ox,int oy){
                 super.onScrollChanged(x,y,ox,oy);
                 screen.refreshVisibleGlass();
+                if(screen.controls instanceof FrostedLayout)screen.controls.invalidate();
             }
         };
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);

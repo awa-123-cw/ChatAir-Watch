@@ -13,6 +13,7 @@ final class LiveCaptions extends ScrollView implements CrownController.ScrollTar
     private final MainActivity ui;
     private final LinearLayout lines;
     private final LinkedHashMap<String,TextView> turns=new LinkedHashMap<>();
+    private ReplyInk ink;
     private boolean follow=true,tracking,placing;
     private View anchor;
     private int anchorOffset;
@@ -37,15 +38,15 @@ final class LiveCaptions extends ScrollView implements CrownController.ScrollTar
     }
     private void place(int y){placing=true;scrollTo(0,y);placing=false;}
     private void cancelGlide(){if(glide!=null){glide.cancel();glide=null;}}
+    private void settleInk(){if(ink!=null){ink.finish();ink=null;}}
     @Override public void onCrownStart(){
-        cancelGlide();anchor=null;follow=false;
+        cancelGlide();settleInk();anchor=null;follow=false;
     }
-    @Override protected void onDetachedFromWindow(){cancelGlide();super.onDetachedFromWindow();}
+    @Override protected void onDetachedFromWindow(){cancelGlide();settleInk();super.onDetachedFromWindow();}
     LiveCaptions(MainActivity ui){
         super(ui);this.ui=ui;
-        // ScrollView's fading edges otherwise create two extra alpha masks while
-        // the first reply scrolls. Redraw this small strip only when the text moves.
-        setLayerType(LAYER_TYPE_SOFTWARE,null);
+        // Keep native text display lists. An animated row should not upload a
+        // new software bitmap of the entire scrolling caption strip every frame.
         setVerticalScrollBarEnabled(true);
         setVerticalFadingEdgeEnabled(true);setFadingEdgeLength(ui.px(6));
         setScrollBarSize(Math.max(2,ui.px(3)));
@@ -59,12 +60,14 @@ final class LiveCaptions extends ScrollView implements CrownController.ScrollTar
         setOnScrollChangeListener((v,x,y,ox,oy)->{
             if(placing)return;
             cancelGlide();anchor=null;
-            if(y<oy)follow=false;
+            if(y<oy){follow=false;settleInk();}
             if(!canScrollVertically(1))follow=true;
         });
     }
     private TextView line(String text,int color){
         TextView t=ui.label(text,ui.db.enabled("larger",false)?24:21,color,false);
+        // The last line can cross the brass rim or an antenna on compact displays.
+        if(ui.illustration!=null)t.setShadowLayer(ui.px(2),0,ui.px(1),0xf5000000);
         t.setSingleLine(false);t.setHorizontallyScrolling(false);
         if(android.os.Build.VERSION.SDK_INT>=29)t.setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE);
         t.setGravity(Gravity.CENTER);
@@ -73,7 +76,7 @@ final class LiveCaptions extends ScrollView implements CrownController.ScrollTar
         return t;
     }
     void notice(String text){
-        cancelGlide();anchor=null;
+        cancelGlide();settleInk();anchor=null;
         turns.clear();lines.removeAllViews();previous="";currentInput="";
         follow=true;line(text,SOFT);requestLayout();
     }
@@ -85,6 +88,7 @@ final class LiveCaptions extends ScrollView implements CrownController.ScrollTar
         if(text==null||text.trim().isEmpty()){
             if(assistant && revision && !id.isEmpty()){
                 TextView row=turns.remove("a/"+id);
+                if(ink!=null && ink.view==row)settleInk();
                 if(row!=null){lines.removeView(row);if(row==anchor)anchor=null;}
             }
             return;
@@ -106,6 +110,7 @@ final class LiveCaptions extends ScrollView implements CrownController.ScrollTar
             // A current input revision may be its first event and must not disappear;
             // a revision for an old expired input turn is ignored instead of reviving it.
             if(revision && (assistant || !key.equals(currentInput)))return;
+            settleInk();
             if(turns.isEmpty())lines.removeAllViews();
             if(turns.size()>=12){
                 String first=turns.keySet().iterator().next();
@@ -119,8 +124,20 @@ final class LiveCaptions extends ScrollView implements CrownController.ScrollTar
             row.setPadding(0,ui.px(2),0,ui.px(2));
             turns.put(key,row);
         }
-        String value=(assistant?"助手  ":"我  ")+text;
-        if(!value.contentEquals(row.getText()))row.setText(value);
+        String prefix=assistant?"助手  ":"我  ",value=prefix+text;
+        if(revision && ink!=null && ink.view==row)settleInk();
+        if(value.contentEquals(row.getText()))return;
+        // An interruption, correction or old turn is immediately authoritative.
+        if(assistant && !revision && key.equals(previous) && follow && ui.waveEnabled
+                && value.startsWith(row.getText().toString())){
+            int from=Math.max(prefix.length(),row.length());
+            if(ink==null)ink=new ReplyInk(ui,row);
+            row.setText(value,TextView.BufferType.SPANNABLE);
+            ink.append(from);
+        }else{
+            if(ink!=null && ink.view==row)settleInk();
+            row.setText(value);
+        }
     }
     @Override protected void onLayout(boolean change,int l,int t,int r,int b){
         placing=true;super.onLayout(change,l,t,r,b);placing=false;

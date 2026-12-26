@@ -56,4 +56,51 @@ public final class OrbFlowTest {
         for(int i=0;i<100;i++)f.advance(1f/60,1,1,MossLive.MUTED);
         assertTrue(f.quiet>.95f && f.energy<.01f);
     }
+
+    @Test public void theFirstSyllableLeadsTheNetworkAndTheShell(){
+        OrbFlow f=new OrbFlow();
+        for(int i=0;i<60;i++)f.advance(1f/60,1,.018f,MossLive.LISTEN);
+        assertEquals(0,f.energy,.001f);
+        assertEquals(0,f.input,.001f);
+        for(int i=0;i<3;i++)f.advance(1f/60,1,.24f,MossLive.LISTEN);
+        assertTrue(f.input>.45f && f.energy>.30f && f.swell<f.energy*.45f);
+        for(int i=0;i<16;i++)f.advance(1f/60,1,.24f,MossLive.USER);
+        assertTrue(f.input>.94f && f.energy>.45f);
+        for(int i=0;i<10;i++)f.advance(1f/60,1,0,MossLive.USER);
+        assertTrue(f.energy<.18f && f.swell>f.energy && f.input>.96f);
+        for(int i=0;i<40;i++)f.advance(1f/60,1,.7f,MossLive.THINK);
+        assertTrue(f.energy<.01f && f.thinking>.96f && f.input<.02f);
+    }
+
+    @Test public void turnTakingStaysContinuousAcrossDisplaysAndInterruption(){
+        for(int hz:new int[]{30,60,90,120}){
+            OrbFlow f=new OrbFlow();
+            for(int state:new int[]{MossLive.LISTEN,MossLive.USER,MossLive.THINK,MossLive.ANSWER,
+                    MossLive.USER,MossLive.MUTED,MossLive.LISTEN}){
+                for(int i=0;i<hz;i++){
+                    float phase=f.phase;
+                    f.advance(1f/hz,1,state==MossLive.LISTEN?0:.55f,state);
+                    assertTrue(f.phase>phase && f.phase-phase<.15f);
+                    assertTrue(f.input+f.thinking+f.answer+f.quiet<=1.0001f);
+                    assertTrue(f.energy>=0 && f.energy<=1 && f.swell>=0 && f.swell<=1);
+                }
+                if(state==MossLive.USER)assertTrue(f.input>.98f && f.answer<.01f);
+                if(state==MossLive.MUTED)assertTrue(f.quiet>.98f && f.energy<.001f);
+            }
+        }
+    }
+    @Test public void previewShowsTwoVoicesWithAQuietThoughtBetweenThem(){
+        OrbFlow f=new OrbFlow();
+        f.advance(.06f,1,1,MossLive.MUTED);
+        f.preview(.7f);
+        assertTrue(f.input>.9f && f.energy>.35f && f.quiet==0);
+        f.preview(1.65f);
+        assertTrue(f.thinking>.9f && f.energy<.02f && f.answer==0);
+        f.preview(2.6f);
+        assertTrue(f.answer>.9f && f.energy>.3f && f.thinking==0);
+        f.preview(4f);
+        assertEquals(0,f.energy+f.swell+f.input+f.thinking+f.answer,.001f);
+        f.preview(0);
+        assertEquals(.37f,f.phase,.0001f);
+    }
 }

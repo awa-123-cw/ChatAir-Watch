@@ -45,7 +45,7 @@ final class LivePlayer extends Thread {
     boolean speakerRoute(){return route==LiveAudioPolicy.PlaybackRoute.SPEAKER;}
     boolean externalRoute(){return route==LiveAudioPolicy.PlaybackRoute.EXTERNAL;}
     final LiveAudioPolicy.EchoGuard echoGuard=new LiveAudioPolicy.EchoGuard();
-    private long written;
+    private long written,nextMeterFrame;
     private AudioTrack track;
     LivePlayer(MossLive call){super("WatchSpeaker");this.call=call;}
     void offer(JsonObject data,byte[] bytes){
@@ -71,6 +71,20 @@ final class LivePlayer extends Thread {
             if(p.pcm==null)call.drained(p.run);
         }
     }
+    // A non-blocking write can be several syllables ahead of the playback head.
+    // Read at most 20 ms of the already amplified, written PCM at the head.
+    // The current part may still be in incoming after a partial write.
+    private void meterPlayback(long head,Part writing){
+        if(head<nextMeterFrame || head>=written)return;
+        Part part=sent.isEmpty()?writing:sent.peek();
+        if(part==null || part.pcm==null || part.start<0 || head<part.start)return;
+        long frame=head-part.start;
+        if(frame>=part.offset/2)return;
+        int offset=(int)frame*2;
+        int bytes=Math.min(640,part.offset-offset);
+        call.meter(part.pcm,offset,bytes);
+        nextMeterFrame=head+bytes/2;
+    }
     private void stopRun(Part part){
         if(!dropped.add(part.run))return;
         if(dropped.size()>32)dropped.remove(dropped.iterator().next());
@@ -84,7 +98,7 @@ final class LivePlayer extends Thread {
             current=sent.isEmpty()?incoming.peek():sent.peek();
             if(current!=null && part.run.equals(current.run) && current.start>=0)
                 ms=Math.max(0,Math.min(head,written)-current.start)/16;
-            track.flush();sent.clear();written=0;boostedThrough=0;
+            track.flush();sent.clear();written=0;boostedThrough=0;nextMeterFrame=0;
             echoGuard.playback(route,0,0,SystemClock.elapsedRealtime());
             if(!call.closed())track.play();
         }
@@ -155,6 +169,7 @@ final class LivePlayer extends Thread {
                 echoGuard.playback(route,head,written,SystemClock.elapsedRealtime());
                 confirm(head);
                 Part p=incoming.peek();
+                if(!duck)meterPlayback(head,p);
                 if(p==null){
                     if(sent.isEmpty()){
                         // Wake up on the first packet after silence.
@@ -192,7 +207,6 @@ final class LivePlayer extends Thread {
                     if(n<0)throw new IllegalStateException();
                     if(n==0){SystemClock.sleep(6);continue;}
                     echoGuard.playback(output,head,written+n/2,SystemClock.elapsedRealtime());
-                    if(!duck)call.meter(p.pcm,p.offset,n);
                     written+=n/2;p.offset+=n;
                     if(p.offset<p.pcm.length)continue;
                 }

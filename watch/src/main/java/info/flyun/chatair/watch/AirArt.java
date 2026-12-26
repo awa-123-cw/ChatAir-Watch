@@ -21,7 +21,8 @@ final class AirArt extends View {
     private float touchX = .5f, touchY = .5f;
     AirArt(WatchUi ui) {
         super(ui);this.ui=ui;palette=ThemePalette.active;
-        emblem=new VoiceEmblem(palette,0,Orbit.DEFAULT);
+        CallDesign design=CallDesign.active();
+        emblem=new VoiceEmblem(ui,design.look(ui.db.prefs),design.entry(ui.db.prefs));
         setContentDescription("实时通话");setClickable(true);
     }
 
@@ -98,19 +99,18 @@ final class AirArt extends View {
         int save=c.save();c.translate(getWidth()*.5f,getHeight()*.5f);
         c.scale(unit,unit);c.translate(18*kick*(touchX-.5f),18*kick*(touchY-.5f));
         if(palette.id==ThemePalette.EMBER){
-            pen.setColor(palette.accent);pen.setStyle(Paint.Style.STROKE);
-            for(int i=0;i<60;i++){
-                boolean hour=i%5==0;pen.setStrokeWidth(hour?2.6f:1.3f);
-                pen.setAlpha((int)((hour?184:85)+52*sin(t-i*TAU/60)));
-                c.drawLine(0,-107,0,hour?-97:-103,pen);c.rotate(6);
+            // The metal housing is stationary. Only the heat and the inner
+            // mechanism move, and both follow the same clock as the live eye.
+            pen.setColor(0xffffae50);
+            for(int i=0;i<14;i++){
+                float age=(t*(.16f+.025f*(i%5))+.618f*i)%1;
+                float x=(i%2==0?1:-1)*(101+i*9+6*sin(t+i));
+                pen.setAlpha(Math.round(220*sin(TAU*.5f*age)));
+                c.drawCircle(x,101-age*179,.85f+(i%3)*.57f,pen);
             }
             lift*=.88f;
         }else if(palette.id==ThemePalette.ULTRAVIOLET){
-            pen.setColor(palette.accent);pen.setStrokeWidth(2.4f);
-            for(int side=-1;side<=1;side+=2)for(int i=0;i<8;i++){
-                float y=i*15-55,x=side*(82+12*sin(i+3*t));
-                pen.setAlpha(75+i*13);c.drawLine(x,y,x+side*(24+i%3*18),y-6*side,pen);
-            }
+            lift*=.83f;
         }
         c.scale(lift,lift);emblem.draw(c,flow,1-fold,1,kick);c.restoreToCount(save);
     }

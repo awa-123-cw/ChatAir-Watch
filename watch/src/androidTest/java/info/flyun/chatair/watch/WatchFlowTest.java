@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -45,7 +47,13 @@ final class WatchFlowTest {
 
     void run(String flow) throws Exception {
         try {
+            if("callScene".equals(flow)){
+                check(android.os.Build.MODEL.contains("sdk_")||android.os.Build.FINGERPRINT.contains("generic"),"emulator only");
+                launch();
+                results.putString("stream",new CallSceneTest(runner,activity).run());return;
+            }
             launch();
+            if("callDesign".equals(flow)){callDesignFlow();return;}
             if("contextPin".equals(flow)){contextPinFlow();return;}
             if("orbQA".equals(flow)){results.putString("stream",new OrbConnectionTest(runner,activity).run());return;}
             if("corners".equals(flow)){ cornerFlow();return; }
@@ -59,7 +67,7 @@ final class WatchFlowTest {
                 results.putString("stream","\nPASS four independent moving orb designs");return;
             }
             if("burst".equals(flow)){burstFlow();return;}
-            if("voiceSync".equals(flow)||"voices".equals(flow)||"gallery".equals(flow)||"captions".equals(flow)||"features".equals(flow)||"live".equals(flow)||"liveDemo".equals(flow)||"loudness".equals(flow)||"volume".equals(flow)||"barge".equals(flow)){
+            if("callLive".equals(flow)||"voiceSync".equals(flow)||"voices".equals(flow)||"gallery".equals(flow)||"captions".equals(flow)||"features".equals(flow)||"live".equals(flow)||"liveDemo".equals(flow)||"loudness".equals(flow)||"volume".equals(flow)||"barge".equals(flow)){
                 featureChecks(flow);return;
             }
             if ("wave".equals(flow)) {
@@ -221,15 +229,31 @@ final class WatchFlowTest {
             click("实时通话");waitTitle("正在回答");click("通话音量");
             LiveOrb orb=ui(()->(LiveOrb)find(activity.root,v->v instanceof LiveOrb));
             MossLive call=ui(()->orb.audio);
-            await("built-in speaker and default gain at AudioTrack write",2500,
-                    ()->call.canBoost() && call.level>.23f && call.level<.32f);
-            results.putFloat("start",call.level);
-            click("提高助手音量");
-            await("first audible increase",1500,()->call.level>.43f && call.level<.53f);
-            results.putFloat("oneStep",call.level);
-            turn(1);
-            await("second audible increase",1500,()->call.level>.74f && call.level<.90f);
-            results.putFloat("twoSteps",call.level);
+            if(android.media.audiofx.AcousticEchoCanceler.isAvailable()){
+                await("built-in speaker and default gain at playback head",2500,
+                        ()->call.canBoost() && call.level>.23f && call.level<.32f);
+                results.putFloat("start",call.level);
+                click("提高助手音量");
+                await("first audible increase",1500,()->call.level>.43f && call.level<.53f);
+                results.putFloat("oneStep",call.level);
+                turn(1);
+                await("second audible increase",1500,()->call.level>.74f && call.level<.90f);
+                results.putFloat("twoSteps",call.level);
+            }else{
+                // The stock emulator has no echo canceller. Changing the requested
+                // gain must not drive the orb above the actual unboosted waveform.
+                results.putString("route","no AEC, unity cap");
+                for(int step=8;step<=10;step++){
+                    if(step==9)click("提高助手音量");
+                    if(step==10)turn(1);
+                    int requested=LiveGain.percent(step,true);
+                    await("speaker setting "+step,1800,()->call.speakerControls() && call.gain==requested);
+                    SystemClock.sleep(250);
+                    float actual=call.visualLevel(call.visual(),SystemClock.uptimeMillis());
+                    check(!call.canBoost() && actual>.05f && actual<.09f,"unexpected protected level "+actual);
+                    results.putFloat("step"+step,actual);
+                }
+            }
             int stream=android.media.AudioManager.STREAM_MUSIC;
             android.media.AudioManager service=activity.getSystemService(android.media.AudioManager.class);
             int original=service.getStreamVolume(stream);
@@ -323,14 +347,20 @@ final class WatchFlowTest {
             click("挂断");await("return",3200,()->activity.art.moving());
             results.putString("stream","\nPASS barge-in, late stop, second turn, subtitle isolation");return;
         }
+        if("callLive".equals(flow)){
+            // Remove the test harness's own wake request so only the call can hold the display.
+            runner.runOnMainSync(()->activity.getWindow().clearFlags(
+                    android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
+            for(int id:new int[]{ThemePalette.ULTRAVIOLET,ThemePalette.EMBER}){
+                runner.runOnMainSync(()->{activity.applyTheme(ThemePalette.get(id));activity.home();});
+                settled("home");
+                liveFlow();
+            }
+            callScreenFlow(db);
+            results.putString("stream","\nPASS both illustrated calls: captions, mute, interrupt, hangup, screen on in eco, retry and shutdown");return;
+        }
         if("live".equals(flow)){
-            click("实时通话");waitTitle("正在聆听");waitTitle("正在回答");waitTitle("正在聆听");
-            await("revised input transcript",3500,()->hasText("我  今天海边有雾吗？从这里能看到远处的灯塔和渔船吗？"));
-            await("assistant transcript",5000,()->hasContaining("助手  雾正在散，能看见灯塔了。"));
-            click("静音");waitTitle("已静音");click("取消静音");
-            click("挂断");await("return to wave",4000,()->homeWaveReady());
-            click("实时通话");waitTitle("正在回答");click("通话光球，轻触打断回答");waitTitle("正在聆听");
-            click("挂断");await("second return",4000,()->homeWaveReady());
+            liveFlow();
             results.putString("stream","\nPASS duplex PCM, mute, unmute, interrupt, close and wave resume");return;
         }
         click("设置");click("服务与模型 openai");click(WatchStore.TITLES[0]+" 当前");
@@ -370,6 +400,8 @@ final class WatchFlowTest {
         check(ui(()->root==activity.root && hasText("雾里有什么？")),"previous turn lost");
         ChatHistory.IO.submit(()->{}).get(5,TimeUnit.SECONDS);
         check(db.chats.count()==1 && db.chats.list(0,1).get(0).turns==2,"same conversation");
+        for(WatchStore.Turn turn:db.chats.messages(db.chats.list(0,1).get(0).thread,0,2))
+            check("守灯人".equals(turn.speaker),"saved turn lost its role");
         close();launch();click("会话");click("雾里有什么？");waitTitle("守灯人");
         ui(()->{editor().setText("slow");return null;});click("发送");
         await("long stream",8000,()->activity.scroll.getScrollY()>activity.px(380));
@@ -386,19 +418,176 @@ final class WatchFlowTest {
         waitTitle("2016 × 3584");click("放大图片");click("轻点返回");waitTitle("2016 × 3584");
         results.putString("stream","\nPASS discovery, role CRUD, ASR, editable history, scroll lock, image preview");
     }
+    private void liveFlow()throws Exception{
+        // The fixture starts speaking after 30 microphone blocks. A busy first render
+        // can span that entire interval, so observe the actual title changes from dial.
+        ArrayList<String> states=new ArrayList<>();
+        ui(()->{
+            View button=find(activity.root,v->"实时通话".equals(v.getContentDescription()));
+            check(button!=null && button.isShown() && button.performClick(),"dial");
+            TextView status=(TextView)find(activity.root,v->v instanceof TextView
+                    && "正在连接".contentEquals(((TextView)v).getText()));
+            check(status!=null,"missing connecting title");
+            status.addTextChangedListener(new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                public void onTextChanged(CharSequence s,int start,int before,int count){states.add(s.toString());}
+                public void afterTextChanged(android.text.Editable s){}
+            });
+            return null;
+        });
+        await("initial listening title",6000,()->states.contains("正在聆听"));
+        waitTitle("正在回答");
+        check(ui(()->states.indexOf("正在聆听")<states.indexOf("你在说话")),"listening out of order");
+        View overlay=ui(()->(View)find(activity.root,v->v instanceof LiveOrb).getParent());
+        check(ui(overlay::getKeepScreenOn),"screen timeout during playback");
+        waitTitle("正在聆听");
+        check(ui(()->(activity.illustration!=null)==(find(activity.root,v->v instanceof CallBackdrop && v.isShown())!=null)),
+                "active call backdrop disagrees with theme");
+        await("revised input transcript",3500,()->hasText("我  今天海边有雾吗？从这里能看到远处的灯塔和渔船吗？"));
+        await("assistant transcript",5000,()->hasContaining("助手  雾正在散，能看见灯塔了。"));
+        click("静音");waitTitle("已静音");
+        check(ui(overlay::getKeepScreenOn),"screen timeout while muted");
+        click("取消静音");
+        click("挂断");await("return to wave",4000,()->homeWaveReady());
+        check(!ui(overlay::getKeepScreenOn),"screen held after hangup");
+        click("实时通话");waitTitle("正在回答");
+        LiveOrb orb=ui(()->(LiveOrb)find(activity.root,v->v instanceof LiveOrb));
+        check(orb!=null && "通话光球，轻触打断回答".contentEquals(orb.getContentDescription()),"missing interrupt target");
+        await("audible reply drives orb",1800,()->orb.audio.visualLevel(orb.audio.visual(),SystemClock.uptimeMillis())>.03f);
+        long down=SystemClock.uptimeMillis();
+        finger(orb,down,MotionEvent.ACTION_DOWN,.62f,.51f);
+        check(orb.audio.visual()==MossLive.ANSWER,"press interrupted before click");
+        finger(orb,down,MotionEvent.ACTION_UP,.62f,.51f);
+        waitTitle("正在聆听");
+        click("挂断");await("second return",4000,()->homeWaveReady());
+    }
+
+    private void callScreenFlow(WatchStore db)throws Exception{
+        db.prefs.edit().putBoolean("eco",true).apply();
+        try{
+            runner.runOnMainSync(activity::refreshEffects);
+            click("实时通话");
+            LiveOrb orb=ui(()->(LiveOrb)find(activity.root,v->v instanceof LiveOrb));
+            View overlay=ui(()->(View)orb.getParent());
+            check(ui(()->!activity.waveEnabled && overlay.isShown() && overlay.getKeepScreenOn()),
+                    "screen timeout when dialing in eco mode");
+            waitTitle("正在聆听");
+            click("通话音量");
+            check(ui(()->hasDescription("助手音量") && overlay.getKeepScreenOn()),"volume panel wake request");
+            click("切换音色");
+            runner.runOnMainSync(activity::refreshEffects);
+            check(ui(()->hasDescription("关闭音色选择") && overlay.getKeepScreenOn()),"voice panel wake request");
+            runner.runOnMainSync(()->orb.audio.fail("模拟断线"));
+            waitTitle("通话结束");
+            check(!ui(overlay::getKeepScreenOn),"screen held after failed call");
+            click("重试");
+            check(ui(overlay::getKeepScreenOn),"retry did not restore wake request");
+            waitTitle("正在聆听");
+            close();
+            check(ui(()->!overlay.isAttachedToWindow() && !overlay.getKeepScreenOn()),"screen held after shutdown");
+        }finally{db.prefs.edit().remove("eco").apply();}
+    }
+
+    private void checkChoices(String prefix,String[] names,int selected){
+        for(int i=0;i<names.length;i++){
+            String label=prefix+names[i];
+            View choice=find(activity.content,v->label.equals(v.getContentDescription()));
+            check(choice!=null && choice.isShown() && choice.isSelected()==(i==selected),
+                    "wrong selection for "+label+" (expected "+names[selected]+")");
+        }
+    }
+    private void checkCallChoices(CallDesign design,int look,int entry)throws Exception{
+        ui(()->{
+            checkChoices("通话样式 ",design.looks,look);
+            checkChoices("接通动作 ",design.entries,entry);
+            check(hasText(design.lookNotes[look]) && hasText(design.entryNotes[entry]),
+                    "preview descriptions did not follow selection");
+            check(design.look(activity.db.prefs)==look && design.entry(activity.db.prefs)==entry,
+                    "call selection not saved for "+design.theme);
+            return null;
+        });
+    }
+    private void openCallDesign(CallDesign design,int look,int entry)throws Exception{
+        if(ThemePalette.active.id!=design.theme){
+            click("视觉主题 "+ThemePalette.active.name);
+            click(ThemePalette.get(design.theme).name);
+            settled("设置");
+        }
+        check(CallDesign.active()==design,"wrong design after theme switch");
+        click("通话动效 "+design.summary(activity.db.prefs));settled("通话动效");
+        await("silent preview",1500,()->find(activity.content,v->v instanceof LiveOrb
+                && v.isLaidOut() && v.isShown() && ((LiveOrb)v).audio==null
+                && ((LiveOrb)v).duration==design.duration(entry))!=null);
+        checkCallChoices(design,look,entry);
+    }
+    private Bitmap previewFrame()throws Exception{
+        await("preview layout",1500,()->find(activity.content,v->v instanceof LiveOrb && v.isLaidOut())!=null);
+        return ui(()->{
+            View orb=find(activity.content,v->v instanceof LiveOrb && v.isLaidOut());
+            Bitmap pixels=Bitmap.createBitmap(orb.getWidth(),orb.getHeight(),Bitmap.Config.ARGB_8888);
+            orb.draw(new Canvas(pixels));
+            return pixels;
+        });
+    }
+    private void checkPreviewMotion(boolean moving)throws Exception{
+        Bitmap before=previewFrame();
+        SystemClock.sleep(210);
+        check(before.sameAs(previewFrame())!=moving,moving?"replay is static":"animation running with motion off");
+    }
+    private void callDesignFlow()throws Exception{
+        check(android.os.Build.MODEL.contains("sdk_")||android.os.Build.FINGERPRINT.contains("generic"),"emulator only");
+        check(activity.db.prefs.getAll().isEmpty() && activity.db.chats.count()==0,"requires empty fixture profile");
+        settled(PageTrail.HOME);
+        activity.db.prefs.edit().putInt("orbLook",3).putInt("orbit",2).apply();
+        click("设置");settled("设置");
+        // Each untouched theme inherits the old selection even after configuring the previous theme.
+        int combinations=0;
+        for(ThemePalette theme:ThemePalette.ALL){
+            CallDesign d=CallDesign.forTheme(theme.id);
+            openCallDesign(d,3,2);
+            for(int look=0;look<d.looks.length;look++){
+                click("通话样式 "+d.looks[look]);
+                for(int entry=0;entry<d.entries.length;entry++){
+                    click("接通动作 "+d.entries[entry]);
+                    checkCallChoices(d,look,entry);
+                    combinations++;
+                }
+            }
+            int look=theme.id,entry=theme.id%d.entries.length;
+            click("通话样式 "+d.looks[look]);click("接通动作 "+d.entries[entry]);
+            click("重播通话动效");checkPreviewMotion(true);
+            checkCallChoices(d,look,entry);
+            check(activity.db.prefs.getInt(d.lookKey,-1)==look && activity.db.prefs.getInt(d.entryKey,-1)==entry,
+                    "missing theme keys "+theme.name);
+            click("返回");settled("设置");
+        }
+        check(activity.db.prefs.getInt("orbLook",-1)==3 && activity.db.prefs.getInt("orbit",-1)==2,
+                "theme choices overwrote legacy preferences");
+        close();launch();settled(PageTrail.HOME);
+        click("设置");settled("设置");click("界面动效 开启");
+        for(int i=ThemePalette.ALL.length-1;i>=0;i--){
+            CallDesign d=CallDesign.forTheme(i);
+            openCallDesign(d,i,i%d.entries.length);
+            int look=(i+1)%d.looks.length,entry=(i+1)%d.entries.length;
+            click("通话样式 "+d.looks[look]);click("接通动作 "+d.entries[entry]);
+            checkCallChoices(d,look,entry);checkPreviewMotion(false);
+            click("返回");settled("设置");
+        }
+        click("界面动效 关闭");
+        results.putString("stream","\nPASS "+combinations+" call combinations, legacy choices, isolated themes, relaunch, silent replay, reduced motion");
+    }
+
     private void captionFlow()throws Exception{
-        click("设置");click("通话动效 螺旋星轨");settled("通话动效");
-        for(String name:Orbit.NAMES){
-            click(name);check(name.equals(Orbit.NAMES[activity.db.prefs.getInt("orbit",-1)]),"style not saved");
-            SystemClock.sleep(140);
-        }
-        for(String name:new String[]{"星尘","潮汐","光环","流光"}){
-            click("球体 "+name);
-            check(ui(()->find(activity.root,v->("球体 "+name).equals(v.getContentDescription()) && v.isSelected())!=null),
-                "orb style was not selected");
-        }
+        CallDesign d=CallDesign.active();
+        click("设置");openCallDesign(d,d.look(activity.db.prefs),d.entry(activity.db.prefs));
+        for(String name:d.entries)click("接通动作 "+name);
+        for(String name:d.looks)click("通话样式 "+name);
+        checkCallChoices(d,d.looks.length-1,d.entries.length-1);
         click("返回");settled("设置");click("返回");settled("home");
-        click("实时通话");SystemClock.sleep(600);click("挂断");
+        click("实时通话");
+        check(ui(()->find(activity.root,v->v instanceof LiveOrb
+                && ((LiveOrb)v).duration==d.duration(d.entries.length-1))!=null),"call ignored selected entry");
+        SystemClock.sleep(600);click("挂断");
         check(ui(()->{
             View end=find(activity.root,v->"挂断".equals(v.getContentDescription()));
             return end==null || !end.isEnabled();
@@ -452,7 +641,7 @@ final class WatchFlowTest {
         SystemClock.sleep(120);
         check(ui(()->!hasText("我  旧修订")),"old input revision revived");
         click("挂断");await("end",3200,()->activity.art.moving());
-        results.putString("stream","\nPASS 3 styles, reverse interruption, large captions, corrections, follow, rotary reading, history cap");
+        results.putString("stream","\nPASS theme call options, reverse interruption, large captions, corrections, follow, rotary reading, history cap");
     }
     private void dispatch(long down,int action,float x,float y,float secondX)throws Exception{
         int n=secondX<0?1:2;
@@ -603,6 +792,7 @@ final class WatchFlowTest {
             if (!page.route.equals(route) || !page.isLaidOut() || activity.motion.running()) return false;
             check(((ViewGroup)page.getParent()).getChildCount() == 1, "outgoing screen still attached");
             check(page.getClipBounds()==null && !page.getClipToOutline() && page.getAlpha() == 1 && page.body.getAlpha() == 1
+                    && page.controls.getAlpha() == 1 && page.getRotation() == 0
                     && page.body.getTranslationY() == 0, "transition properties leaked");
             if (page.title != null) check(page.title.getAlpha() == 1, "lost heading");
             return true;
@@ -698,6 +888,22 @@ final class WatchFlowTest {
         View mic=ui(()->find(activity.root,v->"语音输入".equals(v.getContentDescription())));
         View tools=ui(()->find(activity.root,v->"工具箱".equals(v.getContentDescription())));
         check(mic!=null && tools!=null,"home controls");
+        ui(()->{
+            check(((Glass)mic.getBackground()).hasLens() && ((Glass)tools.getBackground()).hasLens(),
+                    "home glass is falling back to a static gradient");
+            GlassField.Surface travel=activity.light.travel;
+            travel.prepare(354,290,378,496);
+            android.graphics.Bitmap buffer=travel.patch;
+            check(travel.patchBounds.width()==234 && travel.patchBounds.height()==116,
+                    "moving lens lost full-resolution sampling");
+            for(int width:new int[]{78,151,326,99,354}){
+                travel.prepare(width,72,378,496);
+                check(travel.patch==buffer,"resizing allocated another sample bitmap");
+                check(travel.patchBounds.width()>=GlassField.sampleColumns(width,378),
+                        "sample grid shrank below the resting density");
+            }
+            return null;
+        });
         for(View b:new View[]{mic,tools}){
             long start=SystemClock.uptimeMillis();
             finger(b,start,MotionEvent.ACTION_DOWN,.95f,.95f);
@@ -868,12 +1074,26 @@ final class WatchFlowTest {
         await("answer + summary",18000,()->activity.formula!=null && hasText("思考内容"));
         checkThoughtOrder();
         click("展开思考内容");
-        waitTitle("检验依据是等式的性质。为确认解有效，可以将结果代回原方程，检查左右两边是否相等。");
+        String summary="检验依据是等式的性质。为确认解有效，可以将结果代回原方程，检查左右两边是否相等。";
+        waitTitle(summary);
         click("收起思考内容");
         ChatHistory.IO.submit(()->{}).get(5,TimeUnit.SECONDS);
         WatchStore.Turn saved=savedTurn();
         check(saved.thought.isEmpty() && !saved.body.contains("检验依据")
                 && !activity.db.chats.context(saved.thread).toString().contains("检验依据"),"thought persisted");
+        click("重新回答最新问题");
+        waitTitle("正在思考…");
+        click("展开思考内容");
+        awaitAnswerFinished();
+        checkThoughtOrder();
+        check(ui(()->hasText("思考内容") && hasText(summary) && hasDescription("收起思考内容")),
+                "retry lost the expanded summary when the answer finished");
+        click("收起思考内容");
+        WatchStore.Turn retry=savedTurn();
+        check(retry.id==saved.id && retry.thought.isEmpty() && !retry.body.contains("检验依据")
+                && !activity.db.chats.context(saved.thread).toString().contains("检验依据"),
+                "retry changed the message ID or persisted a summary");
+        results.putBoolean("retrySummary",true);
         ui(()->{editor().setText("验算");return null;});
         click("发送");
         await("clean follow-up",18000,()->activity.formula!=null && hasText("思考内容")
@@ -905,13 +1125,14 @@ final class WatchFlowTest {
         // even on the frame where the upper screen starts covering its content.
         View decor=activity.getWindow().getDecorView();
         class Coverage implements android.view.ViewTreeObserver.OnDrawListener {
-            int opening,closing,uncovered;
+            int opening,closing,uncovered,overlap;
             @Override public void onDraw(){
                 ViewGroup stage=(ViewGroup)activity.root.getParent();
                 if(stage==null || stage.getChildCount()!=2)return;
                 View base=stage.getChildAt(0),top=stage.getChildAt(1);
                 if(top.getClipBounds()==null)return;
                 if(top==activity.root)opening++;else closing++;
+                if(top.getAlpha()<1 && ((PageMotion.Screen)top).controls.getAlpha()>0)overlap++;
                 if(!top.getClipToOutline() || base.getVisibility()!=View.VISIBLE || base.getAlpha()!=1
                         || base.getWidth()!=stage.getWidth() || base.getHeight()<stage.getHeight())uncovered++;
             }
@@ -929,8 +1150,9 @@ final class WatchFlowTest {
         } finally {
             ui(()->{decor.getViewTreeObserver().removeOnDrawListener(frames);return null;});
         }
-        results.putString("coverage","open="+frames.opening+" close="+frames.closing+" gaps="+frames.uncovered);
-        check(frames.opening>0 && frames.closing>0 && frames.uncovered==0,results.getString("coverage"));
+        results.putString("coverage","open="+frames.opening+" close="+frames.closing+" gaps="+frames.uncovered+" overlap="+frames.overlap);
+        check(frames.opening>0 && frames.closing>0 && frames.uncovered==0 && frames.overlap==0,
+                results.getString("coverage"));
         results.putBoolean("interrupted",true);
         click("设置");
         settled("设置");
@@ -948,6 +1170,9 @@ final class WatchFlowTest {
         int y=ui(()->{activity.scroll.scrollTo(0,activity.px(141));return activity.scroll.getScrollY();});
         click("界面动效 开启");
         check(ui(()->activity.scroll.getScrollY()==y && !activity.animate()),"motion toggle moved the list");
+        openCallDesign(CallDesign.active(),0,0);
+        checkPreviewMotion(false);
+        click("返回");settled("设置");
         click("返回");
         check(ui(()->!activity.motion.running()),"motion disabled but still animating");
         settled(PageTrail.HOME);
@@ -1198,6 +1423,9 @@ final class WatchFlowTest {
         check(saved.get(0).body.contains("求解完成"),"reset context was not applied");
         check(db.chats.context(thread,6).size()==2,"post-reset context size");
         check(db.chats.messages(thread,0,10).size()==3,"reset lost earlier history");
+        await("reset available after new turn",4000,()->hasDescription("重置上下文")
+                && !hasDescription("撤回上下文重置"));
+        check(db.chats.chat(thread).contextUndo==-1,"new turn left stale undo in storage");
 
         close();launch();
         db=activity.db;
@@ -1212,9 +1440,16 @@ final class WatchFlowTest {
         check(ui(()->hasDescription("本会话模型 DeepSeek · deepseek-v4.1-flash")),"restart model state");
         click("返回");
         await("chat page after manage",4000,()->activity.root.route.startsWith("thread/")
-                &&hasDescription("撤回上下文重置"));
-        check(ui(()->hasText("上下文已重置 · 历史保留")
-                &&hasDescription("撤回上下文重置")),"restart context reset and undo controls");
+                &&hasDescription("重置上下文"));
+        check(ui(()->hasText("上下文已重置 · 仅发送新消息") && !hasDescription("撤回上下文重置")),
+                "restart revived an expired undo");
+        click("重置上下文");
+        await("second reset",4000,()->hasDescription("撤回上下文重置"));
+        check(db.chats.context(thread,6).isEmpty(),"second reset did not clear the latest context");
+        click("撤回上下文重置");
+        await("undo second reset",4000,()->hasDescription("重置上下文"));
+        check(db.chats.context(thread,6).size()==2,"undo restored messages from before the first reset");
+        results.putBoolean("resetAvailableAfterSend",true);
         click("返回");
         results.putBoolean("threadModel",true);
         results.putBoolean("globalUnchanged",true);
@@ -1256,7 +1491,8 @@ final class WatchFlowTest {
     }
 
     private void waitTitle(String text) throws Exception {
-        await(text,6000,()->hasText(text));
+        // Speaker playback adds the tap-to-interrupt hint to the same status.
+        await(text,6000,()->hasText(text) || ("正在回答".equals(text) && hasText("正在回答 · 轻触打断")));
     }
 
     private void turn(int sign) throws Exception {

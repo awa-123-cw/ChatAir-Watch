@@ -122,7 +122,7 @@ final class ChatHistory extends SQLiteOpenHelper {
         row.put("partial", turn.partial);
         long last = db.insertOrThrow("messages", null, row);
         turn.id = last;
-        db.execSQL("UPDATE chats SET turns=turns+1,last_id=?,mode=?,partial=? WHERE thread=?",
+        db.execSQL("UPDATE chats SET turns=turns+1,last_id=?,mode=?,partial=?,context_undo=-1 WHERE thread=?",
                 new Object[]{last, turn.mode, turn.partial ? 1 : 0, turn.thread});
     }
 

@@ -16,7 +16,7 @@ final class OrbitFrames {
         test.runOnMainSync(()->{
             AirArt mark=new AirArt(ui);mark.layout(0,0,326,110);
             for(int i=0;i<4;i++){
-                styles[i]=new LiveOrb(ui,mark,new RectF(0,95,300,205),Orbit.SPIRAL,true,i);
+                styles[i]=new LiveOrb(ui,mark,new RectF(0,95,300,205),CallDesign.active().entry(ui.db.prefs),true,i);
                 styles[i].layout(0,0,side,side);
             }
         });
@@ -67,54 +67,39 @@ final class OrbitFrames {
             observed[0]=Color.alpha(layer.getPixel(105,105));
         });
         if(observed[0]>22 || observed[0]<5)throw new AssertionError("first cloud opacity jumped: "+observed[0]);
-        int firstLit=Integer.MAX_VALUE;
+        int entrance=VoiceEmblem.entryMillis();
+        int[] region=new int[220*220];
+        // Run the same clock as the picker. A dark centre is intentional for a
+        // hollow silver ring. Check the mark and its voice pins independently.
         for(int n=0;n<=240;n++){
-            float time=n/60f;
-            float t=Math.max(0,Math.min(1,(time-.50f)*1000/Orbit.ENTER));
+            float ms=n*(1000f/60)-entrance-LiveOrb.PREVIEW_WAIT;
             test.runOnMainSync(()->{
-                long phase=ui.waveTime;
-                ui.waveTime=2000+(int)(1000*Math.min(time,.5f));
                 c.drawColor(Color.BLACK);
-                for(int i=0;i<3;i++){
+                for(int i=0;i<styles.length;i++){
                     c.save();c.translate(326*i,0);
-                    styles[i].sample(t,Math.max(0,time-.50f-Orbit.ENTER*.001f));
+                    styles[i].previewConnection(ms);
                     styles[i].draw(c);c.restore();
                 }
-                ui.waveTime=phase;
             });
-            if(n==78){
-                // The settled pearl needs a wide, soft luminous region inside the
-                // silhouette, plus deep shadows. A thin bright outline is insufficient.
-                int bright=0,shade=0;
-                for(int y=-80;y<=80;y++)for(int x=-80;x<=80;x++)if(x*x+y*y<6400){
-                    int rgb=bmp.getPixel(815+x,118+y);
-                    if(Color.red(rgb)>152 && Color.green(rgb)>214)bright++;
-                    if(Color.green(rgb)<103)shade++;
+            java.util.Set<Integer> samples=new java.util.HashSet<>();
+            for(int i=0;i<styles.length;i++){
+                bmp.getPixels(region,0,220,326*i+53,8,220,220);
+                int lit=0,shadow=0,centre=0;
+                for(int j=0;j<region.length;j++){
+                    int g=Color.green(region[j]),x=j%220-110,y=j/220-110;
+                    if(g>106)lit++;
+                    if(g<60 && x*x+y*y<6400)shadow++;
+                    if(g>116 && Math.abs(x)<32 && Math.abs(y)<18)centre++;
                 }
-                if(bright<1750 || shade<1600)throw new AssertionError("missing depth: "+bright+" light / "+shade+" dark");
-            }
-            if(t>=.42f && t<=.46f){
-                // The default transformation should already have a broad luminous
-                // interior halfway through the bend, away from the narrow spines.
-                int lit=0;
-                for(int y=84;y<152;y++)for(int x=129;x<197;x++){
-                    if(Color.green(bmp.getPixel(652+x,y))>78)lit++;
-                }
-                firstLit=Math.min(firstLit,lit);
-            }
-            if(t>=.34f && t<=.72f){
-                for(int i=0;i<3;i++){
-                    int luminous=0;
-                    for(int y=100;y<136;y++)for(int x=147;x<179;x++)
-                        if(Color.green(bmp.getPixel(326*i+x,y))>=32)luminous++;
-                    if(luminous<490)throw new AssertionError("hollow core at "+t+" style "+i+" pixels "+luminous);
-                }
+                if(lit<650 || shadow<1400 || (ms>=0 && centre<22))
+                    throw new AssertionError("lost silhouette/contrast at "+n+" action "+i
+                            +" bright="+lit+" shadow="+shadow+" centre="+centre);
+                if(ms>235 && ms<375 && !samples.add(java.util.Arrays.hashCode(region)))
+                    throw new AssertionError("identical connection animations at "+n+" action "+i);
             }
             try(FileOutputStream out=new FileOutputStream(new File(folder,n+".png"))){
                 bmp.compress(Bitmap.CompressFormat.PNG,100,out);
             }
         }
-        if(firstLit<3300 || firstLit==Integer.MAX_VALUE)throw new AssertionError("dark middle, area="+firstLit);
     }
 }
-

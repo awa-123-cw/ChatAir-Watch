@@ -51,7 +51,7 @@ final class ReplyPace {
 
     // Preserve surrogate pairs, accents, flags, skin tones and joined emoji. A
     // dangling high surrogate waits for the next delta without spinning a timer.
-    private static int cluster(CharSequence s,int i,boolean ended){
+    static int cluster(CharSequence s,int i,boolean ended){
         int first=Character.codePointAt(s,i);
         if(!ended && i+1==s.length() && Character.isHighSurrogate(s.charAt(i)))return i;
         int end=i+Character.charCount(first);
@@ -67,5 +67,5 @@ final class ReplyPace {
         }
         return end;
     }
-    private static boolean regional(int cp){return cp>=0x1f1e6 && cp<=0x1f1ff;}
+    static boolean regional(int cp){return cp>=0x1f1e6 && cp<=0x1f1ff;}
 }

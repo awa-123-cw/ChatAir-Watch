@@ -38,6 +38,7 @@ public final class MainActivity extends WatchUi {
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
+        ThemeLauncher.sync(this);
         if(Build.VERSION.SDK_INT>=33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
@@ -65,17 +66,19 @@ public final class MainActivity extends WatchUi {
         int style=ThemePalette.active.id;
         boolean paper=style==ThemePalette.PORCELAIN, pulse=style==ThemePalette.ULTRAVIOLET;
         boolean dial=style==ThemePalette.EMBER;
+        if(illustration!=null)content.setBackground(illustration.backdrop());
         LinearLayout head=row();
         gap(head,7);
         if(pulse){head.addView(icon("logo",ACCENT),box(28,28));gap(head,9);}
         TextView brand=label("ChatAir",dial?28:32,INK,true);
-        brand.setTypeface(Typeface.create(dial?"serif":pulse?"sans-serif-condensed":"sans-serif-medium",pulse?Typeface.BOLD_ITALIC:Typeface.NORMAL));
-        brand.setLetterSpacing(dial?.08f:-.03f);
+        if(pulse)brand.getPaint().setTextSkewX(-.13f);
+        brand.setLetterSpacing(dial?.065f:pulse?.025f:paper?.004f:-.022f);
         head.addView(brand,weight(MATCH));
         TextClock clock=new TextClock(this);
         clock.setFormat12Hour("h:mm a");clock.setFormat24Hour("HH:mm");
         clock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(22));
-        clock.setTypeface(pulse?Typeface.MONOSPACE:Typeface.DEFAULT);
+        WatchType.style(clock,false);
+        clock.setFontFeatureSettings("tnum");
         clock.setIncludeFontPadding(false);
         clock.setTextColor(MUTED);head.addView(clock);
         head.addView(iconButton("设置","gear",SOFT,0,this::settings),box(61,61));
@@ -89,7 +92,7 @@ public final class MainActivity extends WatchUi {
         LinearLayout hero=col();hero.setGravity(Gravity.CENTER);
         hero.setOnClickListener(v->calls.open());
         TextView call=label("实时通话",paper?31:25,INK,true);
-        call.setLetterSpacing(pulse?.09f:0f);
+        if(pulse)call.setLetterSpacing(.09f);
         LinearLayout caption=row();caption.setGravity(Gravity.CENTER);
         caption.addView(call);gap(caption,7);caption.addView(icon("next",ACCENT),box(22,22));
         if(paper){
@@ -106,7 +109,7 @@ public final class MainActivity extends WatchUi {
         PageMotion.mark(chatsButton,PageTrail.CHATS);
         View toolsButton=button("工具箱","tools",SOFT,PANEL,this::tools);
         if(pulse){
-            LinearLayout deck=row();hero.setBackground(Glass.surface(this,PANEL2,6));
+            LinearLayout deck=row();hero.setBackground(illustration.radioCard());
             deck.addView(hero,weight(204));gap(deck,12);
             LinearLayout rail=col();rail.addView(mic,box(MATCH,92));rail.addView(new Space(this),box(1,12));
             rail.addView(chatsButton,box(MATCH,100));deck.addView(rail,box(114,204));
@@ -222,7 +225,7 @@ public final class MainActivity extends WatchUi {
         String preset=profiles.selected(Profiles.DEFAULT);
         item("角色与提示词",preset.isEmpty()?null:profiles.name(preset),SOFT,this::roles);
         item("语音与生图",null,SOFT,()->services.menu(this::settings));
-        item("通话动效",Orbit.NAMES[Orbit.style(db.prefs.getInt("orbit",Orbit.DEFAULT))],ACCENT,
+        item("通话动效",CallDesign.active().summary(db.prefs),ACCENT,
                 ()->new OrbitPicker(this).open(this::settings));
         item("模型思考",db.reasoning().label(),ACCENT,this::reasoning);
         item("回答节奏",ReplyPace.LABELS[db.replySpeed()],ACCENT,this::replySpeed);
@@ -238,15 +241,23 @@ public final class MainActivity extends WatchUi {
         for(ThemePalette theme:ThemePalette.ALL){
             boolean selected=ThemePalette.active.id==theme.id;
             LinearLayout sample=row();sample.setPadding(px(17),0,px(18),0);
-            sample.addView(icon("logo",theme.accent),box(37,37));gap(sample,14);
+            ImageView launcher=new ImageView(this);
+            launcher.setImageResource(ThemeLauncher.icon(theme.id));
+            sample.addView(launcher,box(53,53));gap(sample,13);
             LinearLayout copy=col();copy.setGravity(Gravity.CENTER_VERTICAL);
-            copy.addView(label(theme.name,25,theme.ink,true));
-            copy.addView(label(new String[]{"银环 · 黑玻璃","墨瓣 · 白玻璃","闪电 · 套色漫画","日轮 · 机械黄铜"}[theme.id],19,theme.muted,false));
+            TextView sampleName=label(theme.name,25,theme.ink,true);
+            WatchType.style(sampleName,theme.id,true);
+            copy.addView(sampleName);
+            String detail=new String[]{"银环 · 黑玻璃","墨瓣 · 白玻璃","闪电 · 套色漫画","日轮 · 机械黄铜"}[theme.id];
+            TextView sampleBody=label(detail,19,theme.muted,false);
+            WatchType.style(sampleBody,theme.id,false);
+            copy.addView(sampleBody);
             sample.addView(copy,weight(MATCH));
             if(selected)sample.addView(label("已选",20,theme.accent,true));
             click(sample,theme.name+(selected?" 已选":""),theme.panel,24,()->{
                 if(selected)return;
                 db.prefs.edit().putInt("theme",theme.id).apply();
+                ThemeLauncher.sync(this);
                 applyTheme(theme);refreshEffects();settings();
                 notice("已切换到"+theme.name);
             });
@@ -260,7 +271,12 @@ public final class MainActivity extends WatchUi {
         TextView[] options=new TextView[ReplyPace.LABELS.length];
         class Demo implements Runnable{
             private ReplyPump pump;
-            void stop(){if(pump!=null)pump.stop();pump=null;}
+            private ReplyPreview preview;
+            void stop(){
+                if(pump!=null)pump.stop();
+                if(preview!=null)preview.finish();
+                preview=null;pump=null;
+            }
             public void run(){
                 stop();int speed=db.replySpeed();
                 for(int i=0;i<options.length;i++){
@@ -270,7 +286,8 @@ public final class MainActivity extends WatchUi {
                 }
                 String line="灯塔亮了。海风吹散了雾，第一艘船正慢慢靠岸。";
                 sample.setText("");
-                pump=new ReplyPump(main,eco(),speed,(body,notes,end,error)->sample.setText(body));
+                ReplyPreview active=preview=new ReplyPreview(MainActivity.this,sample);
+                pump=new ReplyPump(main,eco(),speed,(body,notes,end,error)->active.show(body));
                 pump.delta(line);pump.done();
             }
         }

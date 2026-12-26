@@ -86,6 +86,11 @@ final class CallPage {
                 orb.pulse();
             }
         });
+        if(ui.illustration!=null){
+            // Keep the background stationary when the volume panel scales the orb.
+            orb.backdrop=new CallBackdrop(ui);
+            overlay.addView(orb.backdrop,new FrameLayout.LayoutParams(MATCH,MATCH));
+        }
         overlay.addView(orb,new FrameLayout.LayoutParams(MATCH,MATCH));
         title=ui.label("正在连接",26,ACCENT,true);title.setGravity(Gravity.CENTER);
         caption=new LiveCaptions(ui);caption.notice(ui.getString(R.string.moss_title));
@@ -113,7 +118,6 @@ final class CallPage {
         ui.effectsChanged=()->{
             if(orb!=null)orb.active(voicePanel==null && ui.waveEnabled && ui.hasWindowFocus());
             if(!ui.waveEnabled && transition!=null)transition.end();
-            if(overlay!=null && session!=null)overlay.setKeepScreenOn(!ui.eco() && !session.closed());
         };
         orb.active(ui.waveEnabled);
         controls();
@@ -133,6 +137,7 @@ final class CallPage {
         boolean comic=theme==ThemePalette.ULTRAVIOLET, brass=theme==ThemePalette.EMBER;
         float rebound=1-lift-(comic?.25f:brass?.11f:.06f)*(float)Math.sin(3.14159f*lift);
         float fade=LiveOrb.ease(value,.03f,.54f);
+        if(orb.backdrop!=null)orb.backdrop.setAlpha(fade);
         dimmer.setAlpha(Math.round(255*fade));
         ui.layout.setVisibility(fade==1?View.INVISIBLE:View.VISIBLE);
         float dim=1-.78f*fade;
@@ -186,9 +191,10 @@ final class CallPage {
         orb.animate().cancel();
         if(ui.waveEnabled && !closing){
             orb.animate().scaleX(scale).scaleY(scale).translationY(translation).setDuration(225)
+                    .setUpdateListener(a->{if(orb!=null)orb.invalidate();})
                     .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
         }else{
-            orb.setScaleX(scale);orb.setScaleY(scale);orb.setTranslationY(translation);
+            orb.setScaleX(scale);orb.setScaleY(scale);orb.setTranslationY(translation);orb.invalidate();
         }
     }
     private void closeVolume(){
@@ -280,8 +286,11 @@ final class CallPage {
         if(orb!=null)orb.connecting(true);
         title.setText("正在连接");caption.notice(ui.getString(R.string.moss_title));
         FrameLayout owner=overlay;
+        // Keep the visible call awake from dialing through playback, even with effects disabled.
+        owner.setKeepScreenOn(true);
         ui.voice.microphone(()->{if(overlay==owner&&!closing)connect();},()->{
             if(overlay!=owner||closing)return;
+            owner.setKeepScreenOn(false);
             title.setText("需要麦克风");caption.notice("允许录音后可重新拨打");
         });
     }
@@ -346,7 +355,6 @@ final class CallPage {
         client.otherGain=ui.db.prefs.getInt("live.otherGain",-1);
         session=client;orb.audio=client;orb.invalidate();
         if(retrying)controls();
-        overlay.setKeepScreenOn(!ui.eco());
         ui.main.postDelayed(timeout,22000);
         route=new Route(client);ui.background(route::start);
     }

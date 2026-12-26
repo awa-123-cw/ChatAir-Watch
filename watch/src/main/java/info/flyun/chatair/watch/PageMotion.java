@@ -23,9 +23,10 @@ final class PageMotion {
         final String route;
         ScrollView body;
         TextView title;
-        View icon, header, footer, accessory;
+        View controls, icon, header, footer, accessory;
         FormulaView typeset;
         private final WatchUi owner;
+        private final GlassField field;
         float light=1;
         // Prime the upper and lower lenses on separate frames while fully covered.
         boolean primeUpperLenses;
@@ -35,6 +36,7 @@ final class PageMotion {
         Screen(WatchUi ui, String route) {
             super(ui);
             owner=ui;
+            field=ui.light;
             this.route = route;
             strength=PageTrail.HOME.equals(route)?1:"工具箱".equals(route)||"studio".equals(route)
                     ||"picture".equals(route)||"通话动效".equals(route)?.72f:.32f;
@@ -43,7 +45,7 @@ final class PageMotion {
         }
         @Override protected void onDraw(Canvas c){
             super.onDraw(c);
-            // Screen background is solid so page transitions never expose a second texture.
+            if(field!=null)field.backdrop(c,getWidth(),getHeight(),strength*light);
         }
         void refreshGlass(){
             invalidate();
@@ -187,6 +189,9 @@ final class PageMotion {
         float radius;
         boolean linked;
         boolean waiting = true;
+        final ThemeMotion.Pose outgoingPose = new ThemeMotion.Pose();
+        final ThemeMotion.Pose incomingPose = new ThemeMotion.Pose();
+        final ThemeMotion.Pose enterPose = new ThemeMotion.Pose();
         Runnable onTitleReady;
 
         void titleReady() {
@@ -256,20 +261,27 @@ final class PageMotion {
             if (time >= .79f) titleReady();
             if (transition != this) return;
             if (direction != 0) {
-                // Only the reading surface moves during pagination. Controls stay under the finger.
-                // Fade only the upper screen. Its opaque background covers the lower one.
-                old.body.setTranslationY(-direction * ui.px(38) * time);
-                next.body.setTranslationY(direction * ui.px(42) * (1-time));
-                if(closing)old.setAlpha(1-time);
-                else next.setAlpha(time);
+                // Only the reading surface moves during pagination. The two poses
+                // share one theme curve so the outgoing and incoming pages meet cleanly.
+                float width = stage.getWidth(), height = stage.getHeight();
+                ThemeMotion.Pose outgoing = ThemeMotion.pageOut(
+                        ThemePalette.active.id, time, direction, width, height, outgoingPose);
+                ThemeMotion.Pose incoming = ThemeMotion.pageIn(
+                        ThemePalette.active.id, time, direction, width, height, incomingPose);
+                apply(old.body, outgoing);
+                apply(next.body, incoming);
                 return;
             }
             float p = closing ? 1-time : time;
             if (!linked) {
-                child.setAlpha(p);
-                child.setTranslationX(ui.px(41)*(1-p));
-                child.body.setTranslationY(ui.px(17)*(1-p));
-                child.setScaleX(.935f+.065f*p);child.setScaleY(child.getScaleX());
+                ThemeMotion.Pose pose = ThemeMotion.enter(
+                        ThemePalette.active.id, p, child.getWidth(), child.getHeight(), enterPose);
+                child.setAlpha(pose.alpha);
+                child.setTranslationX(pose.x);
+                child.setTranslationY(pose.y);
+                child.setRotation(pose.rotation);
+                child.setScaleX(pose.scaleX);
+                child.setScaleY(pose.scaleY);
                 return;
             }
             float expand = range(p, 0, .94f);
@@ -278,14 +290,24 @@ final class PageMotion {
                     Math.round(start.right+(w-start.right)*expand), Math.round(start.bottom+(h-start.bottom)*expand));
             // Keep a continuous rounded edge while the glass is visible. The last
             // few pixels flatten only as the child meets the edges of the screen.
-            radius = originRadius*(1-Orbit.smooth(expand,.34f,1));
+            float shoulder=originRadius;
+            if(material!=null && material.hasLens()){
+                // Grow a small capsule with the live bounds. The first and last
+                // frame must still share the exact radius of the source control.
+                float room=.5f*Math.min(bounds.width(),bounds.height());
+                float open=Math.min(room,Math.max(originRadius,ui.px(38)));
+                shoulder+=(open-originRadius)*Orbit.smooth(expand,0,.12f);
+            }
+            radius=shoulder*(1-Orbit.smooth(expand,.34f,1));
             child.invalidateOutline();
             child.setClipBounds(bounds);
-            // The parent stays opaque under the expanding outline in both directions.
-            // Crossfade the travelling surface into the child, never through a black mask.
+            // The travelling lens still samples the field above both screens. Give the
+            // clipped page an opaque backing before its controls become readable so
+            // labels on opposite sides of the lens never crossfade through one another.
             if(p>0)child.primeUpperLenses=false;
-            float reveal=Orbit.smooth(p,.13f,.74f);
-            child.setAlpha(reveal);
+            child.setAlpha(Orbit.smooth(p,.025f,.28f));
+            float reveal=Orbit.smooth(p,.34f,.81f);
+            child.controls.setAlpha(reveal);
             float distance = Math.max(ui.px(48), start.exactCenterY()-child.header.getHeight()*.5f);
             float settle=(float)Math.sin(Math.PI*range(p,.61f,1));
             // Keep the leading row below the travelling title while the glass is still opening.
@@ -303,6 +325,15 @@ final class PageMotion {
             flight.progress(p);
         }
 
+        private void apply(View view, ThemeMotion.Pose pose) {
+            view.setTranslationX(pose.x);
+            view.setTranslationY(pose.y);
+            view.setScaleX(pose.scaleX);
+            view.setScaleY(pose.scaleY);
+            view.setRotation(pose.rotation);
+            view.setAlpha(pose.alpha);
+        }
+
         void finish() {
             if (transition != this) return;
             transition = null;
@@ -314,11 +345,12 @@ final class PageMotion {
                 stage.getOverlay().remove(flight.heading);
                 stage.getOverlay().remove(flight);
                 child.primeUpperLenses=false;
+                child.controls.setAlpha(1);
                 child.setClipToOutline(false);
                 child.setClipBounds(null);
                 child.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
             }
-            next.setAlpha(1); next.setScaleX(1); next.setScaleY(1);
+            next.setAlpha(1); next.setScaleX(1); next.setScaleY(1); next.setRotation(0);
             next.setTranslationX(0);next.setTranslationY(0);
             if(next.accessory!=null)next.accessory.setTranslationY(0);
             if(next.footer!=null)next.footer.setTranslationY(0);
@@ -470,13 +502,11 @@ final class PageMotion {
             }else if(prefix>0){
                 // E.g. 工具箱 → 快捷工具箱. Slide in the prefix without blinking the shared text.
                 float added=prefix*scale/ratio;
-                float shift=added*(1-Orbit.smooth(p,.29f,.82f));
-                paint(canvas,from,x+added-shift,y,scale,1-mix);
-                int saved=canvas.save();
-                // The canvas belongs to the translating strip; y remains in stage coordinates.
-                canvas.clipRect(x-1,y-to.getHeight()*scale/ratio,canvas.getWidth(),y+to.getHeight()*scale/ratio);
-                paint(canvas,to,x-shift,y,scale/ratio,mix);
-                canvas.restoreToCount(saved);
+                // Make room first, then fade in whole characters without slicing a glyph.
+                float shift=added*(1-Orbit.smooth(p,.18f,.52f));
+                float label=Orbit.smooth(p,.50f,.75f);
+                paint(canvas,from,x+added-shift,y,scale,1-label);
+                paint(canvas,to,x-shift,y,scale/ratio,label);
             }else if(different){
                 paint(canvas, from, x, y, scale, 1-range(p,.30f,.57f));
                 paint(canvas, to, x, y, scale/ratio, range(p,.47f,.74f));

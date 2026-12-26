@@ -28,17 +28,28 @@ public final class ThemeMotionTest {
         assertSame(ThemePalette.ALL[ThemePalette.CURRENT], ThemePalette.get(999));
     }
 
-    @Test public void connectionExpandsMonotonicallyWithEaseOut() {
-        assertEquals(.48f, OrbFlow.connectionScale(0), .0001f);
-        assertTrue(OrbFlow.connectionScale(.5f) > .85f);
-        for(int frame=1;frame<=100;frame++){
-            float size=OrbFlow.connectionScale(frame/100f);
-            assertTrue(size>=OrbFlow.connectionScale((frame-1)/100f));
-            assertTrue(size<=1);
+    @Test public void eachThemeHasIndependentOptionsAndKeepsAReadableWaitingMark() {
+        java.util.Set<String> keys=new java.util.HashSet<>(),names=new java.util.HashSet<>();
+        for (ThemePalette t:ThemePalette.ALL) {
+            CallDesign d=CallDesign.forTheme(t.id);
+            assertEquals(t.id,d.theme);
+            assertTrue(keys.add(d.lookKey) && keys.add(d.entryKey));
+            assertEquals(4,d.looks.length);assertEquals(3,d.entries.length);
+            assertEquals(d.looks.length,d.lookNotes.length);
+            assertEquals(d.entries.length,d.entryNotes.length);
+            for(String name:d.looks)assertTrue(names.add(name));
+            for(String name:d.entries)assertTrue(names.add(name));
+            assertEquals(0,d.look(Integer.MAX_VALUE));assertEquals(0,d.entry(-1));
+            for(int j=0;j<3;j++)assertTrue(d.duration(j)>=400 && d.duration(j)<=1100);
+            assertTrue(d.scale(0)>=.8f && d.scale(0)<1f);
+            assertEquals(d.scale(0),d.scale(-1),0);
+            for(int frame=1;frame<=100;frame++){
+                float size=d.scale(frame/100f);
+                assertTrue(size>=d.scale((frame-1)/100f) && size<=1);
+            }
+            assertEquals(1f,d.scale(1),.0001f);
+            assertEquals(1f,d.scale(2),.0001f);
         }
-        assertEquals(1f, OrbFlow.connectionScale(1f), .002f);
-        assertEquals(.48f, OrbFlow.connectionScale(-1f), .0001f);
-        assertEquals(1f, OrbFlow.connectionScale(2f), .002f);
     }
 
     @Test public void responseSqueezeIsBoundedAndThemeAdjustable() {
