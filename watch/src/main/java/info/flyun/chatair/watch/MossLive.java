@@ -304,10 +304,16 @@ final class MossLive extends WebSocketListener {
         level=(float)Math.min(1,Math.sqrt(sum/(double)Math.max(1,n))/5200);
         meterTime=SystemClock.uptimeMillis();
     }
-    synchronized void speakerReady(){
-        if(closed())return;
+    // Audio events can precede speaker initialization. Always signal readiness to the UI.
+    synchronized boolean markSpeakerReady(){
+        if(closed() || ready)return false;
         ready=true;
         if(!speaking)status("正在聆听","可以说话了");
+        else publish();
+        return true;
+    }
+    void speakerReady(){
+        if(!markSpeakerReady())return;
         new Thread(this::record,"WatchMic").start();
     }
     private void record(){

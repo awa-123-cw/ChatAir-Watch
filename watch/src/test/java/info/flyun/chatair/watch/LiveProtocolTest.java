@@ -21,6 +21,19 @@ public final class LiveProtocolTest implements MossLive.Listener {
         msg.add("data",data);live.onMessage(null,msg.toString());
     }
     private void event(String name,String run){event(name,run,null,null);}
+    @Test public void earlyAnswerStillPublishesReadiness(){
+        event("response.audio.started","a");
+        last="";
+        assertTrue(live.markSpeakerReady());
+        assertEquals("正在回答",last);
+        assertFalse(live.markSpeakerReady());
+    }
+    @Test public void earlyBackchannelStillPublishesReadiness(){
+        event("response.audio.started","a","kind","backchannel");
+        last="";
+        assertTrue(live.markSpeakerReady());
+        assertEquals("正在聆听",last);
+    }
     @Test public void interruptionKeepsOnlyWhatWasActuallySpoken(){
         event("response.audio.started","a");
         event("output.transcript.updated","a","text","请往左看，有一艘船");
