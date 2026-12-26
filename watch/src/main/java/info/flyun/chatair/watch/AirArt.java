@@ -9,38 +9,20 @@ import android.view.View;
 /** The activity owns the phase so the hero keeps its place across navigation. */
 final class AirArt extends View {
     private static final float TAU = (float)(Math.PI*2);
-    private static final int COUNT = 22;
     private final WatchUi ui;
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path line = new Path(), silk = new Path();
-    private final Matrix matrix = new Matrix();
-    private final Shader fibers,glow,gleam,finish;
+    private final VoiceEmblem emblem;
+    private final OrbFlow flow=new OrbFlow();
     private final ThemePalette palette;
+    private final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Rect visible = new Rect();
     private final Runnable tick = () -> { if (this.running) invalidate(); };
     private boolean running, retired;
     private long last, impulse = -2000;
     private float touchX = .5f, touchY = .5f;
-    // Group adjacent contours into one stroke submission for each density band.
-    private static final int[] BAND_END={22,19,16,6,3,1,0};
-    private static final int[] ALPHA={220,172,112,67,112,172,220};
-
     AirArt(WatchUi ui) {
-        super(ui);
-        this.ui=ui;
-        ThemePalette theme=palette=ThemePalette.active;
-        finish=new LinearGradient(-62,-48,55,58,new int[]{theme.waveA,theme.waveLight,
-                theme.waveB,theme.accent,theme.waveA},null,Shader.TileMode.CLAMP);
-        fibers=new LinearGradient(-82,0,436,16,new int[]{theme.waveDark,theme.waveA,
-                theme.waveLight,theme.waveB,theme.waveDark,theme.accent,theme.waveA,theme.waveDark},
-                null,Shader.TileMode.CLAMP);
-        glow=new RadialGradient(177,72,70,new int[]{0x82000000|(theme.backdrop&0x00ffffff),
-                0x48000000|(theme.background&0x00ffffff),theme.background&0xffffff},null,Shader.TileMode.CLAMP);
-        gleam=new RadialGradient(0,0,11,new int[]{0xafffffff,
-                0x50000000|(theme.accent&0x00ffffff),theme.background&0xffffff},null,Shader.TileMode.CLAMP);
-        setContentDescription("杞昏Е娉㈠舰");
-        setClickable(true);
-        // Resume the stored wave phase. Reserve the contact ripple for actual input.
+        super(ui);this.ui=ui;palette=ThemePalette.active;
+        emblem=new VoiceEmblem(palette,0,Orbit.DEFAULT);
+        setContentDescription("实时通话");setClickable(true);
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
@@ -92,11 +74,6 @@ final class AirArt extends View {
     }
 
     static float sin(float angle){ return (float)Math.sin(angle); }
-    private static float cubic(float a,float b,float c,float d,float t){
-        float u=1-t;
-        return u*u*u*a + 3*u*t*(u*b+t*c) + t*t*t*d;
-    }
-
     @Override protected void onDraw(Canvas c) {
         if(running) {
             long now=getDrawingTime();
@@ -109,213 +86,33 @@ final class AirArt extends View {
         if(running){removeCallbacks(tick);postOnAnimation(tick);}
     }
 
-    // Keep the original Beziers and their moving highlights throughout the first beat.
-    // At straight=1 every control point projects onto the same horizontal axis.
-    void drawWave(Canvas c,float straight) {
-        if(palette.id!=ThemePalette.CURRENT){
-            drawInstrument(c,straight);
-            return;
-        }
-        float height=1-straight;
-        // On disabled or power-saving starts show the full, stationary mark.
-        long elapsed=ui.waveTime;
-        float intro=ui.waveEnabled?Math.min(1,elapsed/980f):1;
-        float emergence=1-(1-intro)*(1-intro)*(1-intro);
-        float touch=ui.waveEnabled?(elapsed-impulse)/1100f:2;
-        float pulse=touch>=0 && touch<1 ? sin(TAU*.5f*touch) : 0;
-        float phase=(elapsed%56000)*TAU/5600;
-        float drift=sin(phase*.7f);
-        float shift=sin(phase);
-        float sweep=sin(phase*1.3f+.4f);
-        float swell=sin(phase*1.7f-.4f);
-        float breath=breath(phase);
-        float amplitude=.23f+.77f*emergence+.085f*sin(intro*TAU*.5f)+.135f*pulse+palette.breathe*breath*emergence;
-        float crossing=176 + 23*shift + 11*drift + 35*(touchX-.5f)*pulse;
-        float center=72 + 8*sweep + 9*pulse*sin(touch*TAU);
-        float tipA=75+9*sin(phase*1.2f+.2f);
-        float tipB=69+9*sin(phase*1.1f+2);
-        float left=amplitude*(.86f+.145f*swell);
-        float right=amplitude*(.85f-.14f*sin(phase*1.7f+.9f));
-        c.scale(getWidth()/354f,getHeight()/144f);
-        c.save();
-        c.clipRect(0,0,354,144);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setShader(glow);
-        paint.setAlpha((int)(height*(194+25*drift+34*pulse)));
-        c.drawRect(0,0,354,144,paint);
-        matrix.setTranslate(65*drift+15*sweep,0);
-        fibers.setLocalMatrix(matrix);
-        for(int j=0;j<2;j++){
-            float o=j==0 ? 1 : -1;
-            float spread=1+.13f*breath(phase-.4f*j)+.23f*sin(phase*1.9f+2*j);
-            float sparkle=(elapsed%6600)/6600f+.48f*j;
-            sparkle-= (int)sparkle;
-            sparkle-=.035f*sin(sparkle*TAU);
-            if(j==1)sparkle=1-sparkle;
-            float gx=0,gy=0;
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setShader(fibers);
-            int band=0;
-            line.rewind();
-            for(int i=COUNT;i>=0;i--){
-                float k=i/(float)COUNT;
-                float width=(k-.5f)*spread;
-                float ax=55+14*drift*o, ay=tipA+o*left*(62-82*k+21*shift);
-                float bx=crossing-97+56*k+12*sweep, by=center-o*left*(128-59*k+11*drift);
-                float mx=crossing+width*46, my=center+o*width*(20+6*swell);
-                float dx=crossing+90-48*k-11*drift, dy=center+o*right*(133-52*k-11*shift);
-                float ex=267+52*k-14*sweep*o, ey=tipB-o*right*(64-78*k-23*drift);
-                float a=tipA+o*width*6, b=tipB+o*width*7;
-                a=72+(a-72)*height; b=72+(b-72)*height;
-                my=72+(my-72)*height;
-                ay=72+(ay-72)*height; by=72+(by-72)*height;
-                dy=72+(dy-72)*height; ey=72+(ey-72)*height;
-                if(straight>0 && i==COUNT/2){
-                    // Thicken the two original wave spines before their curvature disappears.
-                    float body=Orbit.smooth(straight,.035f,.76f)*(1-Orbit.smooth(straight,.82f,1));
-                    silk.rewind();silk.moveTo(-5,a);
-                    silk.cubicTo(ax,ay,bx,by,mx,my);silk.cubicTo(dx,dy,ex,ey,359,b);
-                    paint.setStrokeWidth(18*body+1);paint.setAlpha((int)(46*body));c.drawPath(silk,paint);
-                    paint.setStrokeWidth(7*body+1);paint.setAlpha((int)(149*body));c.drawPath(silk,paint);
-                }
-                line.moveTo(-5,a);
-                line.cubicTo(ax,ay,bx,by,mx,my);
-                line.cubicTo(dx,dy,ex,ey,359,b);
-                if(i==BAND_END[band]){
-                    paint.setStrokeWidth(i==0 ? 1.85f : i==COUNT ? 1.4f : 1.06f);
-                    paint.setAlpha((int)(ALPHA[band++]*(j==0?1:.75f)*(.64f+.36f*emergence)*(1-straight*straight)));
-                    c.drawPath(line,paint);
-                    line.rewind();
-                }
-                // Evaluate the exact outer curve; the glint never drifts away from its strand.
-                if(i==0){
-                    float u=sparkle*2;
-                    gx=u<1 ? cubic(-5,ax,bx,mx,u) : cubic(mx,dx,ex,359,u-1);
-                    gy=u<1 ? cubic(a,ay,by,my,u) : cubic(my,dy,ey,b,u-1);
-                }
-            }
-            glint(c,gx,gy,2.05f,height*Math.min(1,Math.min(sparkle,1-sparkle)*9));
-        }
-        paint.setStyle(Paint.Style.FILL);
-        paint.setShader(null);
-        paint.setColor(palette.waveLight);
-        for(int i=0;i<15;i++){
-            float n=phase*(.8f+.3f*(i%3))+i*4.17f;
-            float x=24+(i*79%301)+8*sin(n);
-            float y=(i%2==0?20:103)+(i*57%22)+8*sin(n+1.7f);
-            x+=(crossing-176)*.18f;
-            y+=(center-72)*.23f;
-            float dx=x-touchX*354,dy=y-touchY*144;
-            float ripple=pulse*18/(35+(float)Math.hypot(dx,dy));
-            x+=dx*ripple;y+=dy*ripple;
-            paint.setAlpha((int)(height*(87+66*sin(n+.3f))));
-            c.drawCircle(x,y,i%5==0?1.7f:1.04f,paint);
-        }
-        if(pulse>0 && straight==0) {
-            float x=touchX*354, y=touchY*144;
-            glint(c,x,y,2.9f,pulse);
-            paint.setShader(null);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.3f);
-            paint.setColor(palette.waveLight);
-            paint.setAlpha((int)(115*(1-touch)*(1-touch)));
-            c.drawCircle(x,y,6+58*(1-(1-touch)*(1-touch)),paint);
-        }
-        c.restore();
-    }
-
-    private static float breath(float phase){return sin(phase-.32f*sin(phase));}
-    private static float impulse(float t){
-        if(t<=0 || t>=1)return 0;
-        float tail=1-t;
-        return 9.48f*t*tail*tail*tail;
-    }
-    private void drawInstrument(Canvas c,float straighten){
-        if(straighten>=1)return;
-        int save=c.save();
-        long clock=ui.waveEnabled?ui.waveTime:1480;
-        boolean porcelain=palette.id==ThemePalette.PORCELAIN;
-        boolean electric=palette.id==ThemePalette.ULTRAVIOLET;
-        int period=porcelain?8000:electric?4400:6000;
-        float t=(clock%period)*TAU/period;
-        float air=breath(t)*palette.breathe;
-        float tap=ui.waveEnabled?(clock-impulse)/(800f*palette.motionScale):2;
-        float kick=impulse(tap),unit=Math.min(getWidth(),getHeight())/152f;
-        c.translate(getWidth()*.5f,getHeight()*.5f);
-        c.scale(unit,unit);
-        paint.setStrokeCap(Paint.Cap.ROUND);paint.setShader(finish);
-        if(porcelain){
-            // Glaze catches light from a fixed direction while the two whorls open out of phase.
-            float spin=(clock%64000)*360f/64000;
-            float direction=(float)Math.atan2(touchY-.5f,touchX-.5f);
-            for(int i=0;i<12;i++){
-                boolean outer=i%2==0;
-                float angle=spin+i*30+(outer?0:5*sin(t));
-                float rad=angle*TAU/360;
-                float lift=impulse(tap-.14f*(1-sin(rad-direction)));
-                float reach=(outer?63:54)+5*breath(t-(outer?0:.55f))+5*lift;
-                float light=sin(rad+2.3f);
-                c.save();c.rotate(angle);c.scale(1-straighten*.74f,1-straighten*.73f);
-                paint.setStyle(Paint.Style.FILL);paint.setAlpha((int)(53+15*light+22*lift));
-                c.drawOval(-17,-reach,22,11,paint);
-                paint.setStyle(Paint.Style.STROKE);paint.setAlpha((int)(135+62*light));paint.setStrokeWidth(1.2f);
-                c.drawOval(-17,-reach,22,11,paint);c.restore();
-            }
-            paint.setStyle(Paint.Style.FILL);paint.setAlpha(42);c.drawCircle(0,0,20+air*25,paint);
-            paint.setAlpha(240);c.drawCircle(0,0,12+air*16,paint);
-        }else if(electric){
-            // Sample the previous crest analytically so previews and live transitions agree.
-            for(int i=-10;i<=10;i++){
-                float x=i*9, falloff=1-.08f*Math.abs(i);
-                float hit=impulse(tap-.028f*Math.abs(i-(touchX-.5f)*20));
-                float h=spectrum(t,i,falloff)+hit*10;
-                float cap=Math.max(h,spectrum(t-.22f,i,falloff))+7;
-                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(5.8f);
-                paint.setAlpha((int)(165+85*falloff));
-                c.drawLine(x,-h*(1-straighten),x,h*(1-straighten),paint);
-                paint.setAlpha((int)((90+90*hit)*(1-straighten)));paint.setStrokeWidth(3);
-                c.drawPoint(x,-cap,paint);c.drawPoint(x,cap,paint);
-            }
-        }else{
-            float orbit=(clock%12000)*360f/12000+14*kick;
-            c.scale(1-.75f*straighten,1-.75f*straighten);
-            paint.setStyle(Paint.Style.STROKE);
+    void drawWave(Canvas c,float fold){
+        long clock=ui.waveEnabled?ui.waveTime:1250L;
+        float seconds=clock*.001f, t=seconds/palette.motionScale;
+        float pulse=ui.waveEnabled?Math.max(0,1-(clock-impulse)/680f):0;
+        float kick=pulse*pulse*sin(TAU*.5f*pulse);
+        flow.phase=t*.82f+.37f;
+        flow.energy=.14f+.1f*sin(1.7f*t)+kick;
+        float lift=1+palette.breathe*.32f*sin(t*1.47f-.22f*sin(t*1.47f))+.09f*kick;
+        float unit=Math.min(getWidth(),getHeight())/222f;
+        int save=c.save();c.translate(getWidth()*.5f,getHeight()*.5f);
+        c.scale(unit,unit);c.translate(18*kick*(touchX-.5f),18*kick*(touchY-.5f));
+        if(palette.id==ThemePalette.EMBER){
+            pen.setColor(palette.accent);pen.setStyle(Paint.Style.STROKE);
             for(int i=0;i<60;i++){
-                float tail=Math.max(0,1-((orbit+360-i*6)%360)/42);
-                boolean major=i%5==0;
-                paint.setStrokeWidth((major?1.8f:1)+tail);paint.setAlpha((int)((major?175:95)+80*tail));
-                c.drawLine(0,-71,0,major?-62:-67,paint);c.rotate(6);
+                boolean hour=i%5==0;pen.setStrokeWidth(hour?2.6f:1.3f);
+                pen.setAlpha((int)((hour?184:85)+52*sin(t-i*TAU/60)));
+                c.drawLine(0,-107,0,hour?-97:-103,pen);c.rotate(6);
             }
-            for(int i=0;i<8;i++){
-                boolean outer=i%2==0;
-                c.save();c.rotate(i*22.5f+(clock%48000)*360f/48000+(outer?0:10*sin(t)+14*kick));
-                float w=23+8*sin(t+i*.37f),h=outer?55:48+air*30;
-                paint.setAlpha(outer?215:157);paint.setStrokeWidth(outer?1.55f:1.2f);
-                c.drawOval(-w,-h,w,h,paint);c.restore();
+            lift*=.88f;
+        }else if(palette.id==ThemePalette.ULTRAVIOLET){
+            pen.setColor(palette.accent);pen.setStrokeWidth(2.4f);
+            for(int side=-1;side<=1;side+=2)for(int i=0;i<8;i++){
+                float y=i*15-55,x=side*(82+12*sin(i+3*t));
+                pen.setAlpha(75+i*13);c.drawLine(x,y,x+side*(24+i%3*18),y-6*side,pen);
             }
-            paint.setStrokeWidth(1);paint.setAlpha(140);c.drawCircle(0,0,13+air*10,paint);
-            paint.setStyle(Paint.Style.FILL);paint.setAlpha(255);c.drawCircle(0,0,8+air*7,paint);
-            c.rotate(orbit);c.drawCircle(0,-59,4,paint);
         }
-        paint.setShader(null);c.restoreToCount(save);
-    }
-    private float spectrum(float t,int i,float falloff){
-        float crest=Math.max(0,sin(t-i*.24f));
-        return 5+falloff*(25+32*palette.breathe*breath(t)+10*sin(2*t-i*.71f)+15*crest*crest*crest);
-    }
-
-    private void glint(Canvas c,float x,float y,float r,float strength) {
-        int saved=c.save();
-        c.translate(x,y);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setShader(gleam);
-        paint.setAlpha((int)(190*strength));
-        c.drawCircle(0,0,11,paint);
-        paint.setShader(null);
-            paint.setColor(ThemePalette.active.ink);
-        paint.setAlpha((int)(255*strength));
-        c.drawCircle(0,0,r,paint);
-        c.restoreToCount(saved);
+        c.scale(lift,lift);emblem.draw(c,flow,1-fold,1,kick);c.restoreToCount(save);
     }
 
     /** All glyphs share a 32 by 32 optical grid. */

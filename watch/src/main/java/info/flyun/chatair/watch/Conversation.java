@@ -21,7 +21,7 @@ final class Conversation {
     private int total,offset,restoreCursor=-1;
     private List<Turn> rows;
     private View owner,send,cancel,voice,skip;
-    private LinearLayout contextBar,retryControl;
+    private LinearLayout retryControl;
     private TextView contextLabel,contextAction;
     private TextView live;
     private ReplyPreview preview;
@@ -119,17 +119,21 @@ final class Conversation {
     }
     private void addContextControl(){
         if(thread==null)return;
-        contextBar=ui.row();contextBar.setPadding(ui.px(5),ui.px(2),ui.px(5),ui.px(8));
-        contextLabel=ui.label(contextText(),19,contextStart>0||contextUndo>=0?ACCENT:MUTED,false);
+        // This row belongs to the screen, not to the transcript cleared on retry/typesetting.
+        LinearLayout contextBar=ui.row();
+        contextBar.setPadding(ui.px(23),0,ui.px(19),ui.px(4));
+        contextLabel=ui.label("",19,MUTED,false);
         contextLabel.setSingleLine();contextLabel.setEllipsize(TextUtils.TruncateAt.END);
-        contextBar.addView(contextLabel,ui.weight(45));ui.gap(contextBar,8);
-        contextAction=ui.label(contextUndo>=0?"撤回":"重置",19,ACCENT,true);
+        contextBar.addView(contextLabel,ui.weight(48));ui.gap(contextBar,8);
+        contextAction=ui.label("",20,ACCENT,true);
         contextAction.setGravity(Gravity.CENTER);
-        ui.click(contextAction,contextUndo>=0?"撤回上下文重置":"重置上下文",PANEL2,24,
-                contextUndo>=0?this::undoContext:this::resetContext);
-        contextBar.addView(contextAction,ui.box(76,43));
-        LinearLayout.LayoutParams lp=ui.box(MATCH,50);lp.bottomMargin=ui.px(8);
-        ui.content.addView(contextBar,0,lp);
+        ui.click(contextAction,"重置上下文",PANEL,24,()->{
+            if(contextUndo>=0)undoContext();else resetContext();
+        });
+        updateContextControl();
+        contextBar.addView(contextAction,ui.box(84,48));
+        ui.layout.addView(contextBar,ui.layout.indexOfChild(ui.scroll),ui.box(MATCH,52));
+        ui.root.accessory=contextBar;
     }
     private void updateContextControl(){
         if(contextLabel==null||contextAction==null)return;
@@ -138,10 +142,6 @@ final class Conversation {
         boolean canUndo=contextUndo>=0;
         contextAction.setText(canUndo?"撤回":"重置");
         contextAction.setContentDescription(canUndo?"撤回上下文重置":"重置上下文");
-        contextAction.setOnClickListener(v->{
-            ui.motion.finish();
-            if(canUndo)undoContext();else resetContext();
-        });
     }
     private void resetContext(){
         if(thread==null||total==0)return;
@@ -281,7 +281,7 @@ final class Conversation {
                 ui.content.addView(bar,ui.box(MATCH,60));
             }
         }else{
-            this.contextStart=contextStart;this.contextUndo=contextUndo;
+            addContextControl();
             render();
         }
         composer(i);
@@ -295,6 +295,7 @@ final class Conversation {
             stop();cancelScroll();remember();ui.voice.cancel();
             owner=null;editor=null;active=null;live=null;notes=null;rows=null;
             send=cancel=voice=skip=null;
+            contextLabel=contextAction=null;
         };
         if(type)ui.keyboard(editor);
     }
@@ -406,8 +407,7 @@ final class Conversation {
     }
     private void render(){
         clear();
-        contextBar=null;contextLabel=contextAction=null;retryControl=null;
-        addContextControl();
+        retryControl=null;
         int first=total-offset-rows.size()+1;
         if(first>1)ui.full("更早记录",null,SOFT,PANEL2,()->page(offset+rows.size()));
         boolean math=false;

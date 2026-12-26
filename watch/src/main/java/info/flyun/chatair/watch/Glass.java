@@ -74,9 +74,9 @@ final class Glass extends Drawable {
         float r=Math.min(radius,.5f*Math.min(width,height));
         if(width<=height || radius>=height*.48f)return r;
         switch(palette.id){
-            case ThemePalette.ULTRAVIOLET:return Math.min(r,ui.px(13));
+            case ThemePalette.ULTRAVIOLET:return Math.min(r,ui.px(4));
             case ThemePalette.EMBER:return Math.min(r,ui.px(17));
-            case ThemePalette.PORCELAIN:return Math.min(r*1.35f,height*.5f);
+            case ThemePalette.PORCELAIN:case ThemePalette.CURRENT:return Math.min(height*.5f,ui.px(38));
             default:return r;
         }
     }
@@ -148,30 +148,58 @@ final class Glass extends Drawable {
         }
         render(c,w,h,corner(),screen.getWidth(),screen.getHeight(),screen.strength);
     }
+    // A small shared specular highlight. Blur once on a software canvas, then
+    // slide the cached mask under the rim without sampling private page content.
+    private static final class Frost {
+        static final Bitmap light=make();
+        static Bitmap make(){
+            Bitmap b=Bitmap.createBitmap(96,48,Bitmap.Config.ARGB_8888);
+            Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(Color.WHITE);
+            p.setMaskFilter(new BlurMaskFilter(9,BlurMaskFilter.Blur.NORMAL));
+            new Canvas(b).drawOval(16,16,80,32,p);return b;
+        }
+    }
     private void flat(Canvas c,int w,int h,float r){
         boolean panel=tint==palette.panel || tint==palette.panel2 || tint==palette.selected;
+        boolean comic=palette.id==ThemePalette.ULTRAVIOLET;
+        boolean gold=palette.id==ThemePalette.EMBER;
         if((panel || primary) && (finish==null || w!=finishWidth || h!=finishHeight)){
             finishWidth=w;finishHeight=h;
-            boolean violet=palette.id==ThemePalette.ULTRAVIOLET;
-            int light=primary?palette.waveLight:palette.id==ThemePalette.PORCELAIN?Color.WHITE:palette.accent;
-            float mix=primary?.14f:palette.id==ThemePalette.PORCELAIN?.74f:violet?.13f:.065f;
-            int start=(int)new android.animation.ArgbEvaluator().evaluate(mix,tint,light);
-            finish=new LinearGradient(0,0,violet?w:0,h,start,tint,Shader.TileMode.CLAMP);
+            int shine=gold?palette.accent:Color.WHITE;
+            float mix=gold?.12f:comic?0:primary?.04f:.09f;
+            int start=(int)new android.animation.ArgbEvaluator().evaluate(mix,tint,shine);
+            finish=new LinearGradient(0,0,gold?w:0,h,start,tint,Shader.TileMode.CLAMP);
         }
         paint.setStyle(Paint.Style.FILL);paint.setColor(tint);paint.setAlpha(alpha);
-        paint.setShader(finish);c.drawRoundRect(0,0,w,h,r,r,paint);paint.setShader(null);
-        if(panel && !outlined){
-            float inset=edge*.5f;
-            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(edge);
-            paint.setColor(palette.id==ThemePalette.PORCELAIN?palette.outline:palette.accent);
-            paint.setAlpha((int)(alpha*(palette.id==ThemePalette.EMBER?.24f:.11f)));
-            c.drawRoundRect(inset,inset,w-inset,h-inset,r-inset,r-inset,paint);
-            paint.setStyle(Paint.Style.FILL);
+        paint.setShader(finish);
+        if(comic && (panel || primary) && w>h){
+            float d=Math.min(h*.20f,ui.px(13));
+            shape.rewind();shape.moveTo(d,2);shape.lineTo(w-2,2);shape.lineTo(w-2,h-d);
+            shape.lineTo(w-d,h-2);shape.lineTo(2,h-2);shape.lineTo(2,d);shape.close();
+            c.drawPath(shape,paint);paint.setShader(null);paint.setColor(primary?palette.dark:palette.accent);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(edge*1.6f);paint.setAlpha(alpha*3/4);c.drawPath(shape,paint);
+            paint.setStyle(Paint.Style.FILL);paint.setAlpha(alpha/2);
+            for(int i=0;i<4;i++)for(int j=0;j<4-i;j++)c.drawCircle(w-7-i*5,7+j*5,1.6f-i*.28f,paint);
+        }else{
+            c.drawRoundRect(0,0,w,h,r,r,paint);paint.setShader(null);
+            if(panel || primary){
+                if(!comic && !gold && !ui.reduced && h>12){
+                    int save=c.save();shape.rewind();shape.addRoundRect(0,0,w,h,r,r,Path.Direction.CW);c.clipPath(shape);
+                    float x=w*(.29f+(fingerX-.29f)*pressure),y=h*(.04f+fingerY*pressure*.6f);
+                    box.set(x-w*.54f,y-h*.68f,x+w*.54f,y+h*.68f);
+                    image.setAlpha((int)(alpha*(.23f+.4f*pressure)));c.drawBitmap(Frost.light,null,box,image);c.restoreToCount(save);
+                }
+                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(edge);
+                paint.setColor(gold?palette.accent:palette.ink);paint.setAlpha((int)(alpha*(gold?.45f:.14f)));
+                c.drawRoundRect(1,1,w-1,h-1,r,r,paint);
+                if(gold && w>h){
+                    paint.setAlpha(alpha/3);paint.setStrokeWidth(1);
+                    c.drawRoundRect(4,4,w-4,h-4,Math.max(0,r-3),Math.max(0,r-3),paint);
+                    for(int i=0;i<5;i++)c.drawLine(w*.5f+(i-2)*6,4,w*.5f+(i-2)*6,i==2?10:7,paint);
+                }
+            }
         }
-        if(pressure>0){
-            paint.setColor(ThemePalette.active.waveLight);paint.setAlpha((int)(pressure*alpha*.17f));
-            c.drawRoundRect(0,0,w,h,r,r,paint);
-        }
+        if(pressure>0){paint.setStyle(Paint.Style.FILL);paint.setColor(palette.waveLight);paint.setAlpha((int)(pressure*alpha*.15f));c.drawRoundRect(0,0,w,h,r,r,paint);}
         if(outlined)border(c,w,h,r);
     }
     private void border(Canvas c,float w,float h,float r){

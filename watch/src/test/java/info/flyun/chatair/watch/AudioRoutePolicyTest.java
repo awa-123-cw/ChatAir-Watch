@@ -27,11 +27,51 @@ public final class AudioRoutePolicyTest {
                 Arrays.asList(mic, other)));
     }
 
-    @Test public void echoFallbackSuppressesAssistantAudioOnlyWhenSpeakerHasNoAec() {
-        assertTrue(LiveAudioPolicy.suppressAssistantEcho(true, true, false));
-        assertFalse(LiveAudioPolicy.suppressAssistantEcho(false, true, false));
-        assertFalse(LiveAudioPolicy.suppressAssistantEcho(true, true, true));
-        assertFalse(LiveAudioPolicy.suppressAssistantEcho(true, false, false));
+    @Test public void speakerProtectionIsIndependentOfAecAndStopsAfterDrainOrFlush() {
+        for (LiveAudioPolicy.PlaybackRoute route : LiveAudioPolicy.PlaybackRoute.values()) {
+            if (route == LiveAudioPolicy.PlaybackRoute.EXTERNAL) continue;
+            LiveAudioPolicy.EchoGuard guard = new LiveAudioPolicy.EchoGuard();
+            byte[] pcm = {1, 2, 3, 4};
+            assertFalse(guard.protect(pcm, 4, 0));
+            guard.playback(route, true, 10);
+            assertTrue(guard.protect(pcm, 2, 2000));
+            assertArrayEquals(new byte[]{0, 0, 3, 4}, pcm);
+            guard.playback(route, false, 2010);
+            guard.playback(route, false, 2070);
+            assertTrue(guard.protect(pcm, 4, 2010 + LiveAudioPolicy.EchoGuard.TAIL_MS - 1));
+            assertArrayEquals(new byte[4], pcm);
+            pcm[0]=12;
+            assertFalse(guard.protect(pcm, 4, 2010 + LiveAudioPolicy.EchoGuard.TAIL_MS));
+            assertEquals(12, pcm[0]);
+        }
+    }
+
+    @Test public void firstWriteIsProtectedAndZeroWriteRestoresExactPreviousDeadline() {
+        LiveAudioPolicy.EchoGuard guard = new LiveAudioPolicy.EchoGuard();
+        byte[] pcm = {14, 22};
+        long previous = guard.beginWrite(LiveAudioPolicy.PlaybackRoute.SPEAKER);
+        assertTrue(guard.protect(pcm, 2, 1));
+        guard.cancelWrite(previous);
+        assertFalse(guard.protect(pcm, 2, 2));
+        guard.playback(LiveAudioPolicy.PlaybackRoute.SPEAKER, true, 5);
+        guard.playback(LiveAudioPolicy.PlaybackRoute.SPEAKER, false, 10);
+        guard.cancelWrite(guard.beginWrite(LiveAudioPolicy.PlaybackRoute.UNKNOWN));
+        assertTrue(guard.protect(pcm, 2, 11));
+        assertFalse(guard.protect(pcm, 2, 10+LiveAudioPolicy.EchoGuard.TAIL_MS));
+        guard.beginWrite(LiveAudioPolicy.PlaybackRoute.EXTERNAL);
+        assertFalse(guard.protect(pcm, 2, 500));
+    }
+
+    @Test public void headsetKeepsDuplexExceptResidualWatchSpeakerTail() {
+        LiveAudioPolicy.EchoGuard guard = new LiveAudioPolicy.EchoGuard();
+        byte[] pcm = {12, 33};
+        guard.playback(LiveAudioPolicy.PlaybackRoute.EXTERNAL, true, 50);
+        assertFalse(guard.protect(pcm, 2, 60));
+        assertArrayEquals(new byte[]{12, 33}, pcm);
+        guard.playback(LiveAudioPolicy.PlaybackRoute.SPEAKER, true, 70);
+        guard.playback(LiveAudioPolicy.PlaybackRoute.EXTERNAL, true, 80);
+        assertTrue(guard.protect(pcm, 2, 100));
+        assertFalse(guard.protect(pcm, 2, 80 + LiveAudioPolicy.EchoGuard.TAIL_MS));
     }
 
     @Test public void a2dpIsSelectedForMediaWhenAbsentFromCommunicationCandidates() {
@@ -89,8 +129,6 @@ public final class AudioRoutePolicyTest {
                 LiveAudioPolicy.Type.BUILTIN_SPEAKER, LiveAudioPolicy.Type.BLUETOOTH_A2DP)));
         assertEquals(LiveAudioPolicy.PlaybackRoute.UNKNOWN,
                 LiveAudioPolicy.playbackRoute(Collections.emptyList()));
-        assertTrue(LiveAudioPolicy.suppressAssistantEcho(LiveAudioPolicy.PlaybackRoute.MIXED, true, false));
-        assertFalse(LiveAudioPolicy.suppressAssistantEcho(LiveAudioPolicy.PlaybackRoute.EXTERNAL, true, false));
     }
 
     private static LiveAudioPolicy.RouteDevice device(LiveAudioPolicy.Type type, String address) {

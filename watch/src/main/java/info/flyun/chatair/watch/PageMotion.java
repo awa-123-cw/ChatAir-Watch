@@ -233,8 +233,12 @@ final class PageMotion {
             }
             animator.setDuration(Math.round((direction != 0 ? 275 : linked ? (closing ? 405 : 495) : 315)
                     *ThemePalette.active.motionScale));
-            animator.setInterpolator(closing?new PathInterpolator(.34f,.02f,.24f,1):
-                    new PathInterpolator(.23f,.03f,.16f,1));
+            switch(ThemePalette.active.id){
+                case ThemePalette.PORCELAIN:animator.setInterpolator(new PathInterpolator(.22f,.64f,.26f,1));break;
+                case ThemePalette.ULTRAVIOLET:animator.setInterpolator(new PathInterpolator(.12f,.76f,.13f,1));break;
+                case ThemePalette.EMBER:animator.setInterpolator(new PathInterpolator(.45f,.04f,.22f,1));break;
+                default:animator.setInterpolator(new PathInterpolator(.24f,.07f,.16f,1));
+            }
             animator.addUpdateListener(a -> draw(a.getAnimatedFraction()));
             animator.addListener(new AnimatorListenerAdapter() {
                 @Override public void onAnimationEnd(Animator a) { finish(); }
@@ -286,6 +290,13 @@ final class PageMotion {
             float settle=(float)Math.sin(Math.PI*range(p,.61f,1));
             // Keep the leading row below the travelling title while the glass is still opening.
             int dy=Math.round(distance*(1-p)-ui.px(6)*settle);
+            float arc=(float)Math.sin(Math.PI*p);
+            switch(ThemePalette.active.id){
+                case ThemePalette.PORCELAIN:dy+=Math.round(ui.px(22)*arc);break;
+                case ThemePalette.ULTRAVIOLET:child.body.setTranslationX(arc*ui.px(36));dy-=Math.round(ui.px(18)*arc);break;
+                case ThemePalette.EMBER:child.body.setRotation(-4*arc);break;
+                default:child.body.setScaleX(1-.045f*arc);child.body.setScaleY(1+.025f*arc);
+            }
             child.body.setTranslationY(dy);
             if(child.accessory!=null)child.accessory.setTranslationY(dy);
             if(child.footer!=null)child.footer.setTranslationY(Math.round(ui.px(23)*(1-reveal)));
@@ -311,7 +322,7 @@ final class PageMotion {
             next.setTranslationX(0);next.setTranslationY(0);
             if(next.accessory!=null)next.accessory.setTranslationY(0);
             if(next.footer!=null)next.footer.setTranslationY(0);
-            next.body.setTranslationY(0); next.body.setAlpha(1);
+            next.body.setScaleX(1);next.body.setScaleY(1);next.body.setRotation(0);next.body.setTranslationX(0);next.body.setTranslationY(0); next.body.setAlpha(1);
             discard(old);
             titleReady();
         }

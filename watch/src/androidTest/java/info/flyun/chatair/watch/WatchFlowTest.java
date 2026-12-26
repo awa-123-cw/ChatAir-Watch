@@ -46,6 +46,7 @@ final class WatchFlowTest {
     void run(String flow) throws Exception {
         try {
             launch();
+            if("contextPin".equals(flow)){contextPinFlow();return;}
             if("orbQA".equals(flow)){results.putString("stream",new OrbConnectionTest(runner,activity).run());return;}
             if("corners".equals(flow)){ cornerFlow();return; }
             if("lens".equals(flow)){ lensFlow();return; }
@@ -981,6 +982,43 @@ final class WatchFlowTest {
         click("返回");settled(PageTrail.CHATS);
         click("返回");settled(PageTrail.HOME);
         results.putString("stream","\nPASS page motion "+results);
+    }
+
+    private Rect pinnedAction(String action) {
+        View button=find(activity.root,v->action.equals(v.getContentDescription()));
+        Rect rect=new Rect(),body=new Rect();
+        check(button!=null && button.isClickable() && button.getGlobalVisibleRect(rect)
+                && rect.height()==button.getHeight() && rect.width()==button.getWidth(),"clipped "+action);
+        check(activity.scroll.getGlobalVisibleRect(body) && rect.bottom<=body.top,"context scrolled into messages");
+        return rect;
+    }
+
+    private void contextPinFlow() throws Exception {
+        ChatHistory db=activity.db.chats;
+        check(db.count()==0,"contextPin needs an empty test profile");
+        String id="context-pin";
+        for(int i=1;i<=5;i++)seed(db,id,MainActivity.FREE,"问题 "+i,
+                "这里是一条长回答。\n一\n二\n三\n四\n五\n六\n七\n八\n九\n十");
+        ui(()->{activity.chats.open(id);return null;});
+        settled(PageTrail.thread(id));
+        Rect top=ui(()->{
+            activity.scroll.scrollTo(0,0);
+            return pinnedAction("重置上下文");
+        });
+        int distance=ui(()->{
+            activity.scroll.scrollTo(0,activity.content.getHeight());
+            check(top.equals(pinnedAction("重置上下文")),"reset moved at bottom");
+            return activity.scroll.getScrollY();
+        });
+        check(distance>0,"no scroll range in contextPin fixture");
+        click("重置上下文");
+        await("undo pinned",4000,()->hasDescription("撤回上下文重置"));
+        check(ui(()->top.equals(pinnedAction("撤回上下文重置"))),"undo moved");
+        click("撤回上下文重置");
+        await("reset pinned",4000,()->hasDescription("重置上下文"));
+        check(ui(()->top.equals(pinnedAction("重置上下文"))),"reset moved after undo");
+        check(db.chat(id).turns==5 && db.chat(id).contextStart==0 && db.chat(id).contextUndo==-1,"history after undo");
+        results.putString("stream","\nPASS pinned context at "+top+", scrolled "+distance+"px");
     }
 
     private void sessionFlow() throws Exception {

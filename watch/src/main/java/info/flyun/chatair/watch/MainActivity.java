@@ -43,8 +43,6 @@ public final class MainActivity extends WatchUi {
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
         }
         home();
-        int look=db.prefs.getInt("orbLook",LiveOrb.FLOW);
-        background(()->OrbMaterial.warm(getResources(),look));
         if(state!=null)room.restoreState(state);
     }
     @Override protected void onSaveInstanceState(Bundle state){
@@ -69,9 +67,9 @@ public final class MainActivity extends WatchUi {
         boolean dial=style==ThemePalette.EMBER;
         LinearLayout head=row();
         gap(head,7);
-        if(!paper && !dial){head.addView(icon("logo",ACCENT),box(28,28));gap(head,9);}
-        TextView brand=label("ChatAir",paper?35:28,INK,true);
-        brand.setTypeface(Typeface.create(paper||dial?"serif":"sans-serif-medium",paper?Typeface.ITALIC:Typeface.NORMAL));
+        if(pulse){head.addView(icon("logo",ACCENT),box(28,28));gap(head,9);}
+        TextView brand=label("ChatAir",dial?28:32,INK,true);
+        brand.setTypeface(Typeface.create(dial?"serif":pulse?"sans-serif-condensed":"sans-serif-medium",pulse?Typeface.BOLD_ITALIC:Typeface.NORMAL));
         brand.setLetterSpacing(dial?.08f:-.03f);
         head.addView(brand,weight(MATCH));
         TextClock clock=new TextClock(this);
@@ -91,7 +89,7 @@ public final class MainActivity extends WatchUi {
         LinearLayout hero=col();hero.setGravity(Gravity.CENTER);
         hero.setOnClickListener(v->calls.open());
         TextView call=label("实时通话",paper?31:25,INK,true);
-        call.setLetterSpacing(paper?.09f:.04f);
+        call.setLetterSpacing(pulse?.09f:0f);
         LinearLayout caption=row();caption.setGravity(Gravity.CENTER);
         caption.addView(call);gap(caption,7);caption.addView(icon("next",ACCENT),box(22,22));
         if(paper){
@@ -108,7 +106,7 @@ public final class MainActivity extends WatchUi {
         PageMotion.mark(chatsButton,PageTrail.CHATS);
         View toolsButton=button("工具箱","tools",SOFT,PANEL,this::tools);
         if(pulse){
-            LinearLayout deck=row();hero.setBackground(bg(PANEL2,30));
+            LinearLayout deck=row();hero.setBackground(Glass.surface(this,PANEL2,6));
             deck.addView(hero,weight(204));gap(deck,12);
             LinearLayout rail=col();rail.addView(mic,box(MATCH,92));rail.addView(new Space(this),box(1,12));
             rail.addView(chatsButton,box(MATCH,100));deck.addView(rail,box(114,204));
@@ -243,7 +241,7 @@ public final class MainActivity extends WatchUi {
             sample.addView(icon("logo",theme.accent),box(37,37));gap(sample,14);
             LinearLayout copy=col();copy.setGravity(Gravity.CENTER_VERTICAL);
             copy.addView(label(theme.name,25,theme.ink,true));
-            copy.addView(label(new String[]{"薄荷青 · 舒缓","月白 · 轻柔","紫粉 · 弹性","琥珀 · 收束"}[theme.id],19,theme.muted,false));
+            copy.addView(label(new String[]{"银环 · 黑玻璃","墨瓣 · 白玻璃","闪电 · 套色漫画","日轮 · 机械黄铜"}[theme.id],19,theme.muted,false));
             sample.addView(copy,weight(MATCH));
             if(selected)sample.addView(label("已选",20,theme.accent,true));
             click(sample,theme.name+(selected?" 已选":""),theme.panel,24,()->{

@@ -351,8 +351,9 @@ final class MossLive extends WebSocketListener {
                         if((n&1)!=0)n--;
                         if(n<=0)continue;
                         if(++stable>=10){failures=0;stable=0;}
-                        if(LiveAudioPolicy.suppressAssistantEcho(player.playbackRoute(),speaking,echoEnabled))continue;
-                        if(!speaking || stage==USER)meter(block,0,n);
+                        // Keep sending 16 kHz silence during local playback for server turn timing.
+                        boolean protectedFrame=player.echoGuard.protect(block,n,SystemClock.elapsedRealtime());
+                        if(!protectedFrame && (!speaking || stage==USER))meter(block,0,n);
                         WebSocket ws=socket;
                         if(ws==null){fail("连接已断开");return;}
                         if(ws.queueSize()>64000 || !ws.send(ByteString.of(block,0,n))){

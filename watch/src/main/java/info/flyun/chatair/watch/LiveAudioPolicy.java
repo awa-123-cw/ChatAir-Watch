@@ -106,12 +106,35 @@ final class LiveAudioPolicy {
         return inputs.isEmpty() ? null : inputs.get(0);
     }
 
-    static boolean suppressAssistantEcho(boolean speakerOutput, boolean speaking, boolean echoCancelerEnabled) {
-        return speakerOutput && speaking && !echoCancelerEnabled;
-    }
+    /** Single playback writer, single mic reader. An enabled hardware AEC can still
+     * leak amplified media on watches. Bound protection to actual buffered PCM
+     * and its acoustic tail so a stalled network cannot hold the mic closed. */
+    static final class EchoGuard {
+        static final int TAIL_MS = 180;
+        private volatile long until;
+        private boolean playing;
 
-    static boolean suppressAssistantEcho(PlaybackRoute route, boolean speaking, boolean echoCancelerEnabled) {
-        return route != PlaybackRoute.EXTERNAL && speaking && !echoCancelerEnabled;
+        void playback(PlaybackRoute route, boolean buffered, long now) {
+            boolean audible = buffered && route != PlaybackRoute.EXTERNAL;
+            if (audible) until = Long.MAX_VALUE;
+            else if (playing) until = now + TAIL_MS;
+            playing = audible;
+        }
+
+        // Arm before calling AudioTrack.write: the mic thread may run before write returns.
+        long beginWrite(PlaybackRoute route) {
+            long previous = until;
+            if (route != PlaybackRoute.EXTERNAL) until = Long.MAX_VALUE;
+            return previous;
+        }
+
+        void cancelWrite(long previous) { until = previous; }
+
+        boolean protect(byte[] pcm, int length, long now) {
+            if (now >= until) return false;
+            java.util.Arrays.fill(pcm, 0, length, (byte)0);
+            return true;
+        }
     }
 
     static PlaybackRoute playbackRoute(List<Type> devices) {

@@ -33,23 +33,28 @@ final class OrbConnectionTest {
         try(FileOutputStream out=new FileOutputStream(new File(dir,name+".png"))){
             pixels.compress(Bitmap.CompressFormat.PNG,100,out);
         }
-        int width=0;
-        for(int x=0;x<378;x++)if(Color.alpha(pixels.getPixel(x,259))>128)width++;
+        // Include hollow rings and non-circular marks. Ignore the low-opacity bloom.
+        int[] data=new int[378*496];pixels.getPixels(data,0,378,0,0,378,496);
+        int left=378,top=496,right=-1,bottom=-1;
+        for(int i=0;i<data.length;i++)if(Color.alpha(data[i])>128){
+            int x=i%378,y=i/378;
+            left=Math.min(left,x);right=Math.max(right,x);
+            top=Math.min(top,y);bottom=Math.max(bottom,y);
+        }
+        int width=Math.max(right-left,bottom-top)+1;
         report.append(name).append('=').append(width).append(' ');
         if(pixels.getPixel(0,0)!=0 || pixels.getPixel(377,495)!=0)throw new AssertionError("opaque frame");
         return width;
     }
-    private int[] mean(int y){
-        int[] rgb=new int[3];
-        for(int i=0;i<60;i++)for(int j=0;j<60;j++){
-            int p=pixels.getPixel(159+i,y-30+j);
-            rgb[0]+=Color.red(p);rgb[1]+=Color.green(p);rgb[2]+=Color.blue(p);
-        }
-        for(int c=0;c<3;c++)rgb[c]/=3600;
-        return rgb;
+    private java.util.BitSet silhouette(){
+        java.util.BitSet mask=new java.util.BitSet();
+        for(int y=108;y<389;y+=2)for(int x=49;x<330;x+=2)
+            if(Color.alpha(pixels.getPixel(x,y))>128)mask.set(y*378+x);
+        if(mask.cardinality()<600)throw new AssertionError("empty mark "+report);
+        return mask;
     }
-    private static int distance(int[] a,int[] b){
-        return Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])+Math.abs(a[2]-b[2]);
+    private static int difference(java.util.BitSet a,java.util.BitSet b){
+        java.util.BitSet xor=(java.util.BitSet)a.clone();xor.xor(b);return xor.cardinality();
     }
     String run()throws Exception{
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("no frame directory");
@@ -62,21 +67,24 @@ final class OrbConnectionTest {
             SystemClock.sleep(175);render(()->{});int middle=capture("expanding");
             SystemClock.sleep(900);render(orb::connected);int full=capture("connected");
             render(()->orb.connecting(true));int retry=capture("retry");
-            if(first<80||first>100||first!=waiting||first!=retry||middle<=first||middle>=full||full<180||full>195)
+            if(first<70||first>100||first!=waiting||first!=retry||middle<=first||middle>=full||full<155||full>205||first>full*.52f)
                 throw new AssertionError(report.toString());
-            int[][] live=new int[4][],preview=new int[4][];
+            java.util.BitSet[] live=new java.util.BitSet[4],preview=new java.util.BitSet[4];
             for(ThemePalette t:ThemePalette.ALL){
                 int id=t.id;
-                render(()->{create(t,false);ui.waveEnabled=false;orb.connected();});
-                if(capture("live"+id)!=full)throw new AssertionError("reduced motion "+report);
-                live[id]=mean(259);
+                render(()->create(t,false));int compact=capture("compact"+id);
+                render(()->{ui.waveEnabled=false;orb.connected();});int settled=capture("live"+id);
+                if(settled<145||settled>205||compact<settled*.44f||compact>settled*.52f)
+                    throw new AssertionError("reduced motion "+report);
+                live[id]=silhouette();
                 render(()->{create(t,true);orb.previewConnection(-480);});int small=capture("previewSmall"+id);
                 render(()->orb.previewConnection(1200));int large=capture("preview"+id);
-                if(small<100||small>large*.55f)throw new AssertionError("preview scale "+report);
-                preview[id]=mean(248);
-                report.append(java.util.Arrays.toString(live[id])).append(' ');
-                for(int j=0;j<id;j++)if(distance(live[id],live[j])<24||distance(preview[id],preview[j])<24)
-                    throw new AssertionError("similar orb interiors "+j+" and "+id+" "+report);
+                if(small<85||small>large*.62f||large>277)throw new AssertionError("preview scale "+report);
+                preview[id]=silhouette();
+                render(()->orb.previewConnection(2100));capture("answer"+id);
+                if(difference(preview[id],silhouette())<120)throw new AssertionError("no answer response "+id);
+                for(int j=0;j<id;j++)if(difference(live[id],live[j])<400||difference(preview[id],preview[j])<400)
+                    throw new AssertionError("similar silhouettes "+j+" and "+id+" "+report);
             }
             return "\nPASS orb pixels "+report;
         }finally{runner.runOnMainSync(()->{ui.applyTheme(old);ui.waveEnabled=effects;});}

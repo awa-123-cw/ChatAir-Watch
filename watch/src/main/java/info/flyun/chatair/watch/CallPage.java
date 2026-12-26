@@ -129,7 +129,9 @@ final class CallPage {
         progress=value;
         float reveal=LiveOrb.ease(value,.32f,.84f);
         float lift=LiveOrb.ease(value,.46f,.96f);
-        float rebound=1-lift-.16f*(float)Math.sin(3.14159f*lift);
+        int theme=ThemePalette.active.id;
+        boolean comic=theme==ThemePalette.ULTRAVIOLET, brass=theme==ThemePalette.EMBER;
+        float rebound=1-lift-(comic?.25f:brass?.11f:.06f)*(float)Math.sin(3.14159f*lift);
         float fade=LiveOrb.ease(value,.03f,.54f);
         dimmer.setAlpha(Math.round(255*fade));
         ui.layout.setVisibility(fade==1?View.INVISIBLE:View.VISIBLE);
@@ -147,7 +149,8 @@ final class CallPage {
             child.setAlpha(local);
             child.setEnabled(!closing && (local>.75f || i==bar.getChildCount()-1));
             child.setTranslationY(ui.px(20)*(1-local)-ui.px(9)*arc);
-            child.setRotation((i==0?-1:1)*arc*11);
+            child.setTranslationX((1-local)*ui.px(comic?36:brass?(i-1)*18:0));
+            child.setRotation(arc*(comic?-12:brass?22:0));
         }
     }
     private void morph(float end,Runnable done){
@@ -155,7 +158,8 @@ final class CallPage {
         if(!ui.waveEnabled || Math.abs(end-progress)<.02f){move(end);done.run();return;}
         transition=ValueAnimator.ofFloat(progress,end);
         transition.setInterpolator(new LinearInterpolator());
-        transition.setDuration(Math.round((end>0?520:380)*ThemePalette.active.motionScale
+        int duration=VoiceEmblem.entryMillis();
+        transition.setDuration(Math.round((end>0?duration:duration*.73f)
                 *Math.abs(end-progress)));
         // ValueAnimator already uses the display clock. Update once on every delivered frame.
         transition.addUpdateListener(a->move((float)a.getAnimatedValue()));
@@ -303,7 +307,7 @@ final class CallPage {
                     if(client.ready && progress==1 && !closing)orb.connected();
                     if(client.ready && "正在连接".contentEquals(title.getText()))
                         orb.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                    title.setText(state);
+                    title.setText(client.visual()==MossLive.ANSWER && client.speakerControls()?"正在回答 · 轻触打断":state);
                     if(text!=null)caption.notice(text);
                 });
             }

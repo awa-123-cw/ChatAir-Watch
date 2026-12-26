@@ -65,7 +65,7 @@ final class OrbitPicker {
             if(!ui.waveEnabled || !ui.hasWindowFocus()){
                 stop();if(orb!=null)orb.sample(1,0);
             }
-            tip.setText(!ui.waveEnabled?"动效已暂停，仍可选择样式":"上排选光球，下排选入场\n轻触光球重播");
+            tip.setText(!ui.waveEnabled?"动效已暂停，仍可选择样式":"上排选装饰，下排选入场\n轻触图案重播");
         };
         ui.motion.afterTitle(()->frame.post(()->{if(frame.isAttachedToWindow() && ui.content==frame.getParent())play(false);}));
         ui.effectsChanged.run();
@@ -95,14 +95,16 @@ final class OrbitPicker {
             orb.setAlpha(0);orb.animate().alpha(1).setDuration(220).start();
         }
         int end=3200;
-        int start=settled?0:-480;
-        if(!settled)orb.previewConnection(start);
+        int entrance=VoiceEmblem.entryMillis();
+        int start=settled?0:-410-entrance;
+        if(!settled){orb.previewConnection(start);orb.sample(0,0);}
         animator=ValueAnimator.ofFloat(start,end);
         animator.setInterpolator(new LinearInterpolator());
         animator.setDuration(end-start);
         animator.addUpdateListener(a->{
             float ms=(float)a.getAnimatedValue();
             if(settled)orb.sample(1,ms*.001f);
+            else if(ms < -410)orb.sample((ms-start)/entrance,0);
             else orb.previewConnection(ms);
         });
         animator.start();
