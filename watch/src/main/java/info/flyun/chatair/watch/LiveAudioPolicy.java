@@ -112,23 +112,32 @@ final class LiveAudioPolicy {
     static final class EchoGuard {
         static final int TAIL_MS = 180;
         private volatile long until;
-        private boolean playing;
+        private boolean playing, armed;
+        private long lastHead, lastWritten;
 
-        void playback(PlaybackRoute route, boolean buffered, long now) {
-            boolean audible = buffered && route != PlaybackRoute.EXTERNAL;
-            if (audible) until = Long.MAX_VALUE;
-            else if (playing) until = now + TAIL_MS;
+        // PCM is 16 frames/ms. Polling a stuck head must not extend the deadline.
+        void playback(PlaybackRoute route, long head, long written, long now) {
+            boolean audible = written > head && route != PlaybackRoute.EXTERNAL;
+            if (audible) {
+                if (!playing || head != lastHead || written != lastWritten)
+                    until = now + (written - head + 15) / 16 + TAIL_MS;
+            } else if (playing || armed) {
+                until = now + TAIL_MS;
+            }
+            lastHead = head;
+            lastWritten = written;
             playing = audible;
+            armed = false;
         }
 
-        // Arm before calling AudioTrack.write: the mic thread may run before write returns.
-        long beginWrite(PlaybackRoute route) {
+        long beginWrite(PlaybackRoute route, long now) {
             long previous = until;
-            if (route != PlaybackRoute.EXTERNAL) until = Long.MAX_VALUE;
+            armed = route != PlaybackRoute.EXTERNAL;
+            if (armed) until = Math.max(previous, now + TAIL_MS);
             return previous;
         }
 
-        void cancelWrite(long previous) { until = previous; }
+        void cancelWrite(long previous) { until = previous; armed = false; }
 
         boolean protect(byte[] pcm, int length, long now) {
             if (now >= until) return false;

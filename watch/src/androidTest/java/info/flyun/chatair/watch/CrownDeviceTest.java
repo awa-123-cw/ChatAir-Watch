@@ -42,6 +42,14 @@ public final class CrownDeviceTest extends Instrumentation {
     @Override public void onStart() {
         int code = Activity.RESULT_CANCELED;
         try {
+            if ("echoProbe".equals(flow)) {
+                activity = (MainActivity) startActivitySync(new Intent(getTargetContext(), MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                waitForIdleSync();
+                results.putString("stream", EchoProbe.run(activity));
+                code = Activity.RESULT_OK;
+                return;
+            }
             if ("pump".equals(flow)) {
                 ReplyPumpDeviceTest.run(this, results);
                 code = Activity.RESULT_OK;

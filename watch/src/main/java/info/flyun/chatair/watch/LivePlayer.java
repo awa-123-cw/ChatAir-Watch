@@ -85,7 +85,7 @@ final class LivePlayer extends Thread {
             if(current!=null && part.run.equals(current.run) && current.start>=0)
                 ms=Math.max(0,Math.min(head,written)-current.start)/16;
             track.flush();sent.clear();written=0;boostedThrough=0;
-            echoGuard.playback(route,false,SystemClock.elapsedRealtime());
+            echoGuard.playback(route,0,0,SystemClock.elapsedRealtime());
             if(!call.closed())track.play();
         }
         if(part.ack){
@@ -152,7 +152,7 @@ final class LivePlayer extends Thread {
                 // output. Protect this short tail until it has left the playback head.
                 if(!call.canBoost() && head<boostedThrough)scale/=LiveGain.MAX/100f;
                 if(scale!=attenuation){track.setVolume(scale);attenuation=scale;}
-                echoGuard.playback(route,head<written,SystemClock.elapsedRealtime());
+                echoGuard.playback(route,head,written,SystemClock.elapsedRealtime());
                 confirm(head);
                 Part p=incoming.peek();
                 if(p==null){
@@ -185,12 +185,13 @@ final class LivePlayer extends Thread {
                         gain.apply(p.pcm,p.offset,block,percent,speaker);
                         p.prepared+=block;
                     }
-                    long previous=echoGuard.beginWrite(route);
+                    LiveAudioPolicy.PlaybackRoute output=route;
+                    long previous=echoGuard.beginWrite(output,SystemClock.elapsedRealtime());
                     int n=track.write(p.pcm,p.offset,p.prepared-p.offset,AudioTrack.WRITE_NON_BLOCKING);
                     if(n<=0)echoGuard.cancelWrite(previous);
                     if(n<0)throw new IllegalStateException();
                     if(n==0){SystemClock.sleep(6);continue;}
-                    echoGuard.playback(route,true,SystemClock.elapsedRealtime());
+                    echoGuard.playback(output,head,written+n/2,SystemClock.elapsedRealtime());
                     if(!duck)call.meter(p.pcm,p.offset,n);
                     written+=n/2;p.offset+=n;
                     if(p.offset<p.pcm.length)continue;
