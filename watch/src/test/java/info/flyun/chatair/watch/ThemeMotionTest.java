@@ -28,9 +28,14 @@ public final class ThemeMotionTest {
         assertSame(ThemePalette.ALL[ThemePalette.CURRENT], ThemePalette.get(999));
     }
 
-    @Test public void connectionStartsCompactOvershootsAndSettlesAtNormalSize() {
+    @Test public void connectionExpandsMonotonicallyWithEaseOut() {
         assertEquals(.48f, OrbFlow.connectionScale(0), .0001f);
-        assertTrue(OrbFlow.connectionScale(.2f) > 1f);
+        assertTrue(OrbFlow.connectionScale(.5f) > .85f);
+        for(int frame=1;frame<=100;frame++){
+            float size=OrbFlow.connectionScale(frame/100f);
+            assertTrue(size>=OrbFlow.connectionScale((frame-1)/100f));
+            assertTrue(size<=1);
+        }
         assertEquals(1f, OrbFlow.connectionScale(1f), .002f);
         assertEquals(.48f, OrbFlow.connectionScale(-1f), .0001f);
         assertEquals(1f, OrbFlow.connectionScale(2f), .002f);

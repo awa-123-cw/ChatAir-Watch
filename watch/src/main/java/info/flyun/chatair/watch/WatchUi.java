@@ -222,14 +222,14 @@ abstract class WatchUi extends Activity {
     }
     final void item(String title,String value,int color,Runnable fn){
         LinearLayout b=row();b.setPadding(px(21),0,px(15),0);
-        TextView name=label(title,24,INK,false);name.setSingleLine();name.setEllipsize(TextUtils.TruncateAt.END);
+        TextView name=label(title,25,INK,ThemePalette.active.id==ThemePalette.PORCELAIN);name.setSingleLine();name.setEllipsize(TextUtils.TruncateAt.END);
         b.addView(name,weight(MATCH));
         if(value!=null){
             TextView state=label(value,21,color,true);state.setMaxWidth(px(128));
             state.setSingleLine(true);state.setEllipsize(TextUtils.TruncateAt.END);
             b.addView(state);gap(b,3);
         }
-        b.addView(icon("next",MUTED),box(24,24));
+        if(value==null)b.addView(icon("next",MUTED),box(24,24));
         click(b,title+(value==null?"":" "+value),PANEL,21,fn);
         PageMotion.mark(b,title);
         content.addView(b,box(MATCH,74));space(9);
@@ -320,11 +320,11 @@ abstract class WatchUi extends Activity {
         root.header=header;
         if(title!=null){
             top.setPadding(px(3),px(7),px(19),px(1));
-            top.addView(iconButton("返回","back",ACCENT,0,this::onBackPressed),box(63,68));
+            top.addView(iconButton("返回","back",ACCENT,PANEL, this::onBackPressed),box(55,55));gap(top,15);
             if(glyph!=null){
                 root.icon=icon(glyph,accent);top.addView(root.icon,box(26,26));gap(top,11);
             }
-            TextView text=label(title,29,INK,true);text.setSingleLine();text.setEllipsize(TextUtils.TruncateAt.END);
+            TextView text=label(title,31,INK,true);text.setSingleLine();text.setEllipsize(TextUtils.TruncateAt.END);
             root.title=text;
             top.addView(text,weight(MATCH));layout.addView(top,box(MATCH,82));
             layout.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
@@ -342,7 +342,7 @@ abstract class WatchUi extends Activity {
         scroll.setVerticalScrollBarEnabled(true);
         scroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
         scroll.setScrollBarSize(Math.max(3,px(4)));
-        if(Build.VERSION.SDK_INT>=29)scroll.setVerticalScrollbarThumbDrawable(bg(0xb467cbd6,4));
+        if(Build.VERSION.SDK_INT>=29)scroll.setVerticalScrollbarThumbDrawable(bg(0xb4000000|(ACCENT&0xffffff),4));
         scroll.setFillViewport(true);
         root.body=scroll;
         content=col();content.setPadding(px(20),px(title==null?6:10),px(20),px(19));

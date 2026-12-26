@@ -94,15 +94,16 @@ final class OrbitPicker {
             old.animate().cancel();old.animate().alpha(0).setDuration(215).withEndAction(()->frame.removeView(old)).start();
             orb.setAlpha(0);orb.animate().alpha(1).setDuration(220).start();
         }
-        // Let the user see the listening motion after the two strands have converged.
-        int end=Orbit.ENTER+3200;
-        int start=settled?Orbit.ENTER:-200;
+        int end=3200;
+        int start=settled?0:-480;
+        if(!settled)orb.previewConnection(start);
         animator=ValueAnimator.ofFloat(start,end);
         animator.setInterpolator(new LinearInterpolator());
         animator.setDuration(end-start);
         animator.addUpdateListener(a->{
             float ms=(float)a.getAnimatedValue();
-            orb.sample(Math.min(1,Math.max(0,ms/Orbit.ENTER)),Math.max(0,ms-Orbit.ENTER)*.001f);
+            if(settled)orb.sample(1,ms*.001f);
+            else orb.previewConnection(ms);
         });
         animator.start();
     }

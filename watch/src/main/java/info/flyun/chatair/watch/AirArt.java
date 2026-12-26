@@ -6,7 +6,7 @@ import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 
-/** Two moving silk ribbons. The activity owns the phase so a return continues the same wave. */
+/** The activity owns the phase so the hero keeps its place across navigation. */
 final class AirArt extends View {
     private static final float TAU = (float)(Math.PI*2);
     private static final int COUNT = 22;
@@ -14,7 +14,8 @@ final class AirArt extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path line = new Path(), silk = new Path();
     private final Matrix matrix = new Matrix();
-    private final Shader fibers,glow,gleam;
+    private final Shader fibers,glow,gleam,finish;
+    private final ThemePalette palette;
     private final Rect visible = new Rect();
     private final Runnable tick = () -> { if (this.running) invalidate(); };
     private boolean running, retired;
@@ -27,7 +28,9 @@ final class AirArt extends View {
     AirArt(WatchUi ui) {
         super(ui);
         this.ui=ui;
-        ThemePalette theme=ThemePalette.active;
+        ThemePalette theme=palette=ThemePalette.active;
+        finish=new LinearGradient(-62,-48,55,58,new int[]{theme.waveA,theme.waveLight,
+                theme.waveB,theme.accent,theme.waveA},null,Shader.TileMode.CLAMP);
         fibers=new LinearGradient(-82,0,436,16,new int[]{theme.waveDark,theme.waveA,
                 theme.waveLight,theme.waveB,theme.waveDark,theme.accent,theme.waveA,theme.waveDark},
                 null,Shader.TileMode.CLAMP);
@@ -109,6 +112,10 @@ final class AirArt extends View {
     // Keep the original Beziers and their moving highlights throughout the first beat.
     // At straight=1 every control point projects onto the same horizontal axis.
     void drawWave(Canvas c,float straight) {
+        if(palette.id!=ThemePalette.CURRENT){
+            drawInstrument(c,straight);
+            return;
+        }
         float height=1-straight;
         // On disabled or power-saving starts show the full, stationary mark.
         long elapsed=ui.waveTime;
@@ -208,6 +215,60 @@ final class AirArt extends View {
             c.drawCircle(x,y,6+58*(1-(1-touch)*(1-touch)),paint);
         }
         c.restore();
+    }
+
+    private void drawInstrument(Canvas c,float straighten){
+        if(straighten>=1)return;
+        int save=c.save();
+        float t=(ui.waveTime%48000)*TAU/6000f;
+        float tap=(ui.waveTime-impulse)/800f;
+        float kick=ui.waveEnabled && tap>=0 && tap<1?sin(tap*TAU*.5f):0;
+        float unit=Math.min(getWidth(),getHeight())/152f;
+        c.translate(getWidth()*.5f,getHeight()*.5f);
+        c.scale(unit,unit*(1-straighten));
+        paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setShader(finish);paint.setAlpha(255);
+        if(palette.id==ThemePalette.PORCELAIN){
+            // A slowly turning, nested rosette with translucent glazed edges.
+            c.rotate((ui.waveTime%48000)*360f/48000);
+            float reach=44+4*sin(t)+5*kick;
+            for(int i=0;i<12;i++){
+                c.rotate(30);
+                paint.setStyle(Paint.Style.FILL);paint.setAlpha(53);
+                c.drawOval(-17,-reach-19,22,11,paint);
+                paint.setStyle(Paint.Style.STROKE);paint.setAlpha(146);paint.setStrokeWidth(1.2f);
+                c.drawOval(-17,-reach-19,22,11,paint);
+            }
+            paint.setStyle(Paint.Style.FILL);paint.setAlpha(255);c.drawCircle(0,0,14,paint);
+        }else if(palette.id==ThemePalette.ULTRAVIOLET){
+            // Travelling peaks, proportioned for the narrow split layout.
+            for(int i=-10;i<=10;i++){
+                float envelope=1-.081f*Math.abs(i);
+                float amp=.49f+.29f*sin(t*2-i*.71f)+.21f*sin(t*3+i*.48f);
+                float h=5+envelope*(53*amp+8*kick);
+                paint.setStrokeWidth(5.8f);paint.setAlpha(245);
+                c.drawLine(i*9,-h,i*9,h,paint);
+                paint.setAlpha(110);paint.setStrokeWidth(3);
+                c.drawPoint(i*9,-h-9,paint);c.drawPoint(i*9,h+9,paint);
+            }
+        }else{
+            // Engraved scale and elliptical escapement.
+            for(int i=0;i<60;i++){
+                boolean major=i%5==0;
+                paint.setStrokeWidth(major?2:1);paint.setAlpha(major?240:125);
+                c.drawLine(0,-71,0,major?-62:-67,paint);c.rotate(6);
+            }
+            paint.setAlpha(225);paint.setStrokeWidth(1.5f);
+            c.rotate(15*sin(t)+23*kick);
+            for(int i=0;i<8;i++){
+                float w=23+9*sin(t+i*.37f);
+                c.drawOval(-w,-56,w,56,paint);c.rotate(22.5f);
+            }
+            paint.setStyle(Paint.Style.FILL);paint.setAlpha(255);
+            c.drawCircle(0,0,8,paint);
+            c.rotate((ui.waveTime%12000)*360f/12000);c.drawCircle(0,-59,4,paint);
+        }
+        paint.setShader(null);c.restoreToCount(save);
     }
 
     private void glint(Canvas c,float x,float y,float r,float strength) {

@@ -33,8 +33,8 @@ final class LiveOrb extends View {
     private final OrbFlow flow=new OrbFlow();
     private final Runnable frame=()->{this.scheduled=false;invalidate();};
     private float progress;
-    private float connectionScale=1;
-    private boolean connecting;
+    private float expansion,connectionScale=OrbFlow.connectionScale(0);
+    private boolean connecting=true;
     private ValueAnimator connectionAnimator;
     private long prior,settledAt;
     private boolean ambient,scheduled;
@@ -44,24 +44,27 @@ final class LiveOrb extends View {
     void connecting(boolean value){
         if(connectionAnimator!=null){connectionAnimator.cancel();connectionAnimator=null;}
         connecting=value;
-        if(value)connectionScale=OrbFlow.connectionScale(0);
-        else connectionScale=1;
+        expand(value?0:1);
         invalidate();
+    }
+    private void expand(float p){
+        expansion=p;
+        connectionScale=OrbFlow.connectionScale(p);
     }
     void connected(){
         if(!connecting)return;
         connecting=false;
-        if(!ui.waveEnabled){connectionScale=1;invalidate();return;}
+        if(!ui.waveEnabled){expand(1);invalidate();return;}
         connectionAnimator=ValueAnimator.ofFloat(0,1);
         connectionAnimator.setDuration(Math.round(820*ThemePalette.active.motionScale));
         connectionAnimator.setInterpolator(new LinearInterpolator());
         connectionAnimator.addUpdateListener(a->{
-            connectionScale=OrbFlow.connectionScale((float)a.getAnimatedValue());
+            expand((float)a.getAnimatedValue());
             invalidate();
         });
         connectionAnimator.addListener(new AnimatorListenerAdapter(){
             @Override public void onAnimationEnd(Animator animation){
-                if(connectionAnimator==animation){connectionAnimator=null;connectionScale=1;invalidate();}
+                if(connectionAnimator==animation){connectionAnimator=null;expand(1);invalidate();}
             }
         });
         connectionAnimator.start();
@@ -75,11 +78,12 @@ final class LiveOrb extends View {
     }
     LiveOrb(MainActivity ui,AirArt art,RectF wave,int style,boolean preview,int look){
         super(ui);this.ui=ui;this.art=art;this.wave=wave;this.style=style;this.preview=preview;
+        if(preview){connecting=false;expand(1);}else move(1);
         this.look=look(look);
         ThemePalette theme=ThemePalette.active;
         threads=new LinearGradient(-92,-61,73,87,
                 new int[]{theme.waveA,theme.waveLight,theme.accent,0xffffffff,theme.waveB},null,Shader.TileMode.CLAMP);
-        seed=new RadialGradient(0,0,1,new int[]{0xffe2ffff,0xf1000000|(theme.orbAccent&0x00ffffff),
+        seed=new RadialGradient(0,0,1,new int[]{theme.waveLight,0xf1000000|(theme.orbAccent&0x00ffffff),
                 0xd5000000|(theme.waveA&0x00ffffff),0x90000000|(theme.waveDark&0x00ffffff),
                 0x00000000|(theme.waveDark&0x00ffffff)},new float[]{0,.17f,.45f,.78f,1},Shader.TileMode.CLAMP);
         glass=new RadialGradient(-31,-49,153,new int[]{theme.orbLight,theme.orbAccent,theme.orbMid,
@@ -106,9 +110,14 @@ final class LiveOrb extends View {
         if(value==1 && progress!=1)settledAt=SystemClock.uptimeMillis();
         progress=value;invalidate();
     }
+    void previewConnection(float ms){
+        expand(Math.max(0,Math.min(1,ms/(820f*ThemePalette.active.motionScale))));
+        sample(1,Math.max(0,ms)*.001f);
+    }
     void sample(float value,float seconds){
         if(!preview)return;
         progress=value;
+        if(!ui.waveEnabled)expand(1);
         flow.preview(seconds);
         invalidate();
     }
@@ -191,6 +200,13 @@ final class LiveOrb extends View {
                 c.restore();
             }
             paintThreads(c,true,spread,threadFade*(1-.23f*seal));
+            if(expansion>0 && expansion<1 && progress==1){
+                // The chosen entry orbits the shell without changing its silhouette.
+                float opacity=sin(PI*expansion);
+                point.set(style,.24f+.52f*expansion,flow.phase);
+                traceThreads(1);
+                paintThreads(c,true,1,opacity);
+            }
             if(beat<1){
                 brush.setShader(null);brush.setStyle(Paint.Style.STROKE);brush.setStrokeWidth(1.8f);
                 brush.setColor(ThemePalette.active.waveLight);brush.setAlpha((int)(ripple*187));
@@ -201,7 +217,7 @@ final class LiveOrb extends View {
         // In a call, silence changes the current's velocity, never its frame clock.
         // A preview, setup prompt or disconnected session does not own a permanent ticker.
         if(animate && progress==1 && !scheduled &&
-                (connecting || (audio!=null?!audio.closed():now-settledAt<3200))){
+                (audio!=null?!audio.closed():now-settledAt<3200)){
             scheduled=true;
             postOnAnimation(frame);
         }
@@ -293,7 +309,7 @@ final class LiveOrb extends View {
                 c.save();c.translate(point.x*100,point.y*100);c.scale(.54f,.54f);
                 brush.setStyle(Paint.Style.FILL);brush.setShader(focus);brush.setAlpha((int)(glow*156));
                 c.drawCircle(0,0,24,brush);
-                brush.setShader(null);brush.setColor(0xffeaffff);brush.setAlpha((int)(glow*254));
+                brush.setShader(null);brush.setColor(ThemePalette.active.waveLight);brush.setAlpha((int)(glow*254));
                 c.drawCircle(0,0,4,brush);c.restore();
             }
         }

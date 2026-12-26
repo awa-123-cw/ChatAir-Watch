@@ -52,7 +52,7 @@ public final class CrownDeviceTest extends Instrumentation {
                 code = Activity.RESULT_OK;
                 return;
             }
-            if ("corners".equals(flow) || "lens".equals(flow) || "orbitFrames".equals(flow) || "gallery".equals(flow) || "captions".equals(flow)
+            if ("orbQA".equals(flow) || "corners".equals(flow) || "lens".equals(flow) || "orbitFrames".equals(flow) || "gallery".equals(flow) || "captions".equals(flow)
                     || "looks".equals(flow) || "burst".equals(flow) || "voiceSync".equals(flow) || "voices".equals(flow) || "features".equals(flow) || "live".equals(flow) ||"liveDemo".equals(flow)||"loudness".equals(flow)||"volume".equals(flow)||"barge".equals(flow)
                     || "yes".equals(flow) || "history".equals(flow) || "editor".equals(flow)
                     || "sessions".equals(flow) || "sessionModel".equals(flow) || "examples".equals(flow) || "motion".equals(flow)

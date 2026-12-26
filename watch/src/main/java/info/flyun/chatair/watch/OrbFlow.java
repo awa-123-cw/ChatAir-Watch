@@ -6,7 +6,8 @@ import static info.flyun.chatair.watch.Orbit.*;
 final class OrbFlow {
     static float connectionScale(float progress){
         float p=Math.max(0,Math.min(1,progress));
-        return .48f+.52f*(1-(float)Math.exp(-6*p)*(float)Math.cos(9*p));
+        float remaining=1-p;
+        return 1-.52f*remaining*remaining*remaining;
     }
     static float responseScale(float answer){return responseScale(answer,ThemePalette.active.answerSqueeze);}
     static float responseScale(float answer,float squeeze){

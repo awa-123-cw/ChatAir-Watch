@@ -78,6 +78,7 @@ final class CallPage {
         int x=a[0]-r[0],y=a[1]-r[1];
         overlay=new FrameLayout(ui);overlay.setOnClickListener(v->closeVolume());
         orb=new LiveOrb(ui,source,new RectF(x,y,x+source.getWidth(),y+source.getHeight()));
+        orb.connecting(true); // Before the first overlay draw, including permission wait.
         orb.setOnClickListener(v->{
             if(volume!=null)closeVolume();
             if(session!=null && session.interrupt()){
@@ -116,7 +117,7 @@ final class CallPage {
         };
         orb.active(ui.waveEnabled);
         controls();
-        move(0);morph(1,this::start);
+        move(1);start();
     }
     private void move(float value){
         progress=value;
@@ -292,7 +293,7 @@ final class CallPage {
             public void state(String state,String text){
                 ui.main.post(()->{
                     if(session!=client || client.closed())return;
-                    if(client.ready && "正在连接".contentEquals(title.getText()))orb.connected();
+                    if(client.ready)orb.connected();
                     if(client.ready && "正在连接".contentEquals(title.getText()))
                         orb.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                     title.setText(state);
@@ -319,7 +320,7 @@ final class CallPage {
             public void ended(String why){
                 ui.main.post(()->{
                     if(session!=client)return;
-                    if(orb!=null)orb.connecting(false);
+                    if(orb!=null)orb.connecting(true);
                     closeVolume();closePicker();releaseAudio();title.setText("通话结束");caption.notice(why);controls();
                 });
             }

@@ -12,7 +12,10 @@ final class Glass extends Drawable {
     private final RectF box=new RectF(),frame=new RectF();
     private final Path shape=new Path();
     private final Matrix matrix=new Matrix();
+    private final ThemePalette palette=ThemePalette.active;
     private final int tint;
+    private Shader finish;
+    private int finishWidth,finishHeight;
     private final float radius,edge;
     private final boolean lens,primary,hot;
     private int alpha=255;
@@ -67,7 +70,16 @@ final class Glass extends Drawable {
     boolean hasLens(){return lens;}
     // A new return target has already been laid out at pre-draw, but Drawable bounds
     // can still be empty until View.drawBackground runs. Measure the actual silhouette.
-    float corner(int width,int height){return Math.min(radius,.5f*Math.min(width,height));}
+    float corner(int width,int height){
+        float r=Math.min(radius,.5f*Math.min(width,height));
+        if(width<=height || radius>=height*.48f)return r;
+        switch(palette.id){
+            case ThemePalette.ULTRAVIOLET:return Math.min(r,ui.px(13));
+            case ThemePalette.EMBER:return Math.min(r,ui.px(17));
+            case ThemePalette.PORCELAIN:return Math.min(r*1.35f,height*.5f);
+            default:return r;
+        }
+    }
     float corner(){return corner(getBounds().width(),getBounds().height());}
     void contact(View b,float x,float y,float force,boolean done){
         pressure=force;fingerX=x;fingerY=y;
@@ -137,8 +149,25 @@ final class Glass extends Drawable {
         render(c,w,h,corner(),screen.getWidth(),screen.getHeight(),screen.strength);
     }
     private void flat(Canvas c,int w,int h,float r){
-        paint.setStyle(Paint.Style.FILL);paint.setShader(null);paint.setColor(tint);paint.setAlpha(alpha);
-        c.drawRoundRect(0,0,w,h,r,r,paint);
+        boolean panel=tint==palette.panel || tint==palette.panel2 || tint==palette.selected;
+        if((panel || primary) && (finish==null || w!=finishWidth || h!=finishHeight)){
+            finishWidth=w;finishHeight=h;
+            boolean violet=palette.id==ThemePalette.ULTRAVIOLET;
+            int light=primary?palette.waveLight:palette.id==ThemePalette.PORCELAIN?Color.WHITE:palette.accent;
+            float mix=primary?.14f:palette.id==ThemePalette.PORCELAIN?.74f:violet?.13f:.065f;
+            int start=(int)new android.animation.ArgbEvaluator().evaluate(mix,tint,light);
+            finish=new LinearGradient(0,0,violet?w:0,h,start,tint,Shader.TileMode.CLAMP);
+        }
+        paint.setStyle(Paint.Style.FILL);paint.setColor(tint);paint.setAlpha(alpha);
+        paint.setShader(finish);c.drawRoundRect(0,0,w,h,r,r,paint);paint.setShader(null);
+        if(panel && !outlined){
+            float inset=edge*.5f;
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(edge);
+            paint.setColor(palette.id==ThemePalette.PORCELAIN?palette.outline:palette.accent);
+            paint.setAlpha((int)(alpha*(palette.id==ThemePalette.EMBER?.24f:.11f)));
+            c.drawRoundRect(inset,inset,w-inset,h-inset,r-inset,r-inset,paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
         if(pressure>0){
             paint.setColor(ThemePalette.active.waveLight);paint.setAlpha((int)(pressure*alpha*.17f));
             c.drawRoundRect(0,0,w,h,r,r,paint);

@@ -390,7 +390,7 @@ final class Conversation {
     void listen(){ui.voice.start();}
     private void bubble(String question){
         TextView q=ui.para(question,ui.bodySize()-2,INK);
-        q.setBackground(ui.bg(SELECTED,23));
+        q.setBackground(Glass.surface(ui,SELECTED,26));
         q.setPadding(ui.px(17),ui.px(12),ui.px(17),ui.px(12));
         q.setTextIsSelectable(true);
         LinearLayout.LayoutParams lp=ui.box(WRAP,WRAP);

@@ -9,17 +9,37 @@ import android.util.LruCache;
 final class OrbMaterial {
     private static final int[] FIELDS={R.drawable.orb_cloud,R.drawable.orb_tide,
             R.drawable.orb_dust,R.drawable.orb_lens};
-    private static final LruCache<Integer,Bitmap> CACHE=new LruCache<>(3);
-    private static synchronized Bitmap read(Resources resources,int id){
-        Bitmap bitmap=CACHE.get(id);
+    private static final LruCache<Long,Bitmap> CACHE=new LruCache<>(5);
+    private static synchronized Bitmap read(Resources resources,int id,ThemePalette theme){
+        long key=((long)id<<8)|theme.id;
+        Bitmap bitmap=CACHE.get(key);
         if(bitmap==null){
-            bitmap=BitmapFactory.decodeResource(resources,id);
-            bitmap.prepareToDraw();CACHE.put(id,bitmap);
+            BitmapFactory.Options options=new BitmapFactory.Options();
+            options.inMutable=true;
+            bitmap=BitmapFactory.decodeResource(resources,id,options);
+            // Map the two material layers once per palette, retaining their transparent edges.
+            int[] stops={theme.waveDark,theme.orbMid,theme.orbAccent,theme.orbLight,theme.waveLight};
+            int[] ramp=new int[256];
+            for(int i=0;i<256;i++){
+                int k=i>>6, mix=i&63, a=stops[k], b=stops[k+1];
+                for(int shift=0;shift<=16;shift+=8)
+                    ramp[i]|=((((a>>shift)&255)*(63-mix)+((b>>shift)&255)*mix)/63)<<shift;
+            }
+            int w=bitmap.getWidth(),h=bitmap.getHeight();
+            int[] pixels=new int[w*h];
+            bitmap.getPixels(pixels,0,w,0,0,w,h);
+            for(int i=0;i<pixels.length;i++){
+                int p=pixels[i], luma=(54*Color.red(p)+183*Color.green(p)+19*Color.blue(p))>>8;
+                pixels[i]=(p&0xff000000)|ramp[luma];
+            }
+            bitmap.setPixels(pixels,0,w,0,0,w,h);
+            bitmap.prepareToDraw();CACHE.put(key,bitmap);
         }
         return bitmap;
     }
     static void warm(Resources resources,int look){
-        read(resources,FIELDS[LiveOrb.look(look)]);read(resources,R.drawable.orb_film);
+        ThemePalette t=ThemePalette.active;
+        read(resources,FIELDS[LiveOrb.look(look)],t);read(resources,R.drawable.orb_film,t);
     }
     private final Bitmap base,film;
     private final OrbMesh mesh=new OrbMesh();
@@ -27,9 +47,9 @@ final class OrbMaterial {
     private final int[] color=new int[(OrbMesh.N+1)*(OrbMesh.N+1)];
     private final int look;
     OrbMaterial(Resources resources,int look){
-        this.look=look;base=read(resources,FIELDS[look]);film=read(resources,R.drawable.orb_film);
-        paint.setColorFilter(new android.graphics.PorterDuffColorFilter(ThemePalette.active.orbTint,
-                android.graphics.PorterDuff.Mode.SRC_ATOP));
+        this.look=look;
+        ThemePalette t=ThemePalette.active;
+        base=read(resources,FIELDS[look],t);film=read(resources,R.drawable.orb_film,t);
     }
     void draw(Canvas c,OrbFlow f,float open,float opacity){
         layer(c,f,open,base,false,Math.round(255*opacity));

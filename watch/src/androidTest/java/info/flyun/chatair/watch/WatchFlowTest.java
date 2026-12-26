@@ -46,6 +46,7 @@ final class WatchFlowTest {
     void run(String flow) throws Exception {
         try {
             launch();
+            if("orbQA".equals(flow)){results.putString("stream",new OrbConnectionTest(runner,activity).run());return;}
             if("corners".equals(flow)){ cornerFlow();return; }
             if("lens".equals(flow)){ lensFlow();return; }
             if("orbitFrames".equals(flow)){

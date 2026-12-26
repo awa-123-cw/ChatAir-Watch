@@ -64,44 +64,70 @@ public final class MainActivity extends WatchUi {
     void home(){
         page(null,null);
         afterSetup=null;
+        int style=ThemePalette.active.id;
+        boolean paper=style==ThemePalette.PORCELAIN, pulse=style==ThemePalette.ULTRAVIOLET;
+        boolean dial=style==ThemePalette.EMBER;
         LinearLayout head=row();
-        gap(head,6);
-        head.addView(icon("logo",ACCENT),box(29,29));gap(head,9);
-        head.addView(label("ChatAir",27,INK,true),weight(MATCH));
+        gap(head,7);
+        if(!paper && !dial){head.addView(icon("logo",ACCENT),box(28,28));gap(head,9);}
+        TextView brand=label("ChatAir",paper?35:28,INK,true);
+        brand.setTypeface(Typeface.create(paper||dial?"serif":"sans-serif-medium",paper?Typeface.ITALIC:Typeface.NORMAL));
+        brand.setLetterSpacing(dial?.08f:-.03f);
+        head.addView(brand,weight(MATCH));
         TextClock clock=new TextClock(this);
         clock.setFormat12Hour("h:mm a");clock.setFormat24Hour("HH:mm");
         clock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(22));
-        clock.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));
+        clock.setTypeface(pulse?Typeface.MONOSPACE:Typeface.DEFAULT);
         clock.setIncludeFontPadding(false);
         clock.setTextColor(MUTED);head.addView(clock);
-        head.addView(iconButton("设置","gear",SOFT,0,this::settings),box(64,64));
-        content.addView(head,box(MATCH,65));space(6);
-        LinearLayout hero=col();
-        hero.setBackground(bg(PANEL2,32));
-        hero.setClipToOutline(true);
-        hero.setOnClickListener(v->calls.open());
-        LinearLayout title=row();title.setPadding(px(21),px(8),px(20),0);
-        title.addView(label("实时通话",29,INK,true),weight(MATCH));
-        title.addView(icon("next",ACCENT),box(26,26));
-        hero.addView(title,box(MATCH,58));
+        head.addView(iconButton("设置","gear",SOFT,0,this::settings),box(61,61));
+        content.addView(head,box(MATCH,62));
         art=new AirArt(this);
         art.setContentDescription("实时通话");
         art.setOnClickListener(v->calls.open());
-        hero.addView(art,box(MATCH,112));
-        content.addView(hero,box(MATCH,170));space(13);
         scroll.setOnScrollChangeListener((view,x,y,lastX,lastY)->{
             if(view==scroll && art!=null)art.sync();
         });
-        LinearLayout first=row();
-        first.addView(button("打字提问","keys",DARK,ACCENT,()->newQuestion(FREE,true,this::home)),weight(76));
-        gap(first,16);
-        first.addView(iconButton("语音输入","voice",ACCENT,SELECTED,()->{
+        LinearLayout hero=col();hero.setGravity(Gravity.CENTER);
+        hero.setOnClickListener(v->calls.open());
+        TextView call=label("实时通话",paper?31:25,INK,true);
+        call.setLetterSpacing(paper?.09f:.04f);
+        LinearLayout caption=row();caption.setGravity(Gravity.CENTER);
+        caption.addView(call);gap(caption,7);caption.addView(icon("next",ACCENT),box(22,22));
+        if(paper){
+            hero.setOrientation(LinearLayout.HORIZONTAL);
+            hero.addView(art,weight(174));hero.addView(caption,box(172,68));
+        } else {
+            hero.addView(art,box(MATCH,pulse?137:152));hero.addView(caption,box(MATCH,45));
+        }
+        View type=button("打字提问","keys",pulse?INK:DARK,pulse?PANEL:ACCENT,()->newQuestion(FREE,true,this::home));
+        View mic=iconButton("语音输入","voice",pulse?DARK:ACCENT,pulse?ACCENT:SELECTED,()->{
             newQuestion(FREE,false,this::home);room.listen();
-        }),box(76,76));
-        content.addView(first,box(MATCH,76));space(12);
+        });
         View chatsButton=button("会话","chats",SOFT,PANEL,chats::list);
         PageMotion.mark(chatsButton,PageTrail.CHATS);
-        pair(button("工具箱","tools",SOFT,PANEL,this::tools),chatsButton,67);
+        View toolsButton=button("工具箱","tools",SOFT,PANEL,this::tools);
+        if(pulse){
+            LinearLayout deck=row();hero.setBackground(bg(PANEL2,30));
+            deck.addView(hero,weight(204));gap(deck,12);
+            LinearLayout rail=col();rail.addView(mic,box(MATCH,92));rail.addView(new Space(this),box(1,12));
+            rail.addView(chatsButton,box(MATCH,100));deck.addView(rail,box(114,204));
+            content.addView(deck,box(MATCH,204));space(13);
+            pair(type,toolsButton,86);
+        } else {
+            content.addView(hero,box(MATCH,paper?178:197));space(12);
+            LinearLayout first=row();
+            if(dial){first.addView(mic,box(72,72));gap(first,12);}
+            first.addView(type,weight(72));
+            if(!dial){gap(first,12);first.addView(mic,box(72,72));}
+            if(paper)pair(chatsButton,toolsButton,66);
+            content.addView(first,box(MATCH,72));
+            if(!paper){
+                space(12);
+                LinearLayout lower=row();lower.addView(toolsButton,weight(64));gap(lower,12);
+                lower.addView(chatsButton,weight(64));content.addView(lower,box(MATCH,64));
+            }
+        }
         LinearLayout status=row();status.setGravity(Gravity.CENTER);
         TextView mode=label(concise()?"腕上简答":"详细回答",22,ACCENT,true);
         status.addView(mode);gap(status,15);
