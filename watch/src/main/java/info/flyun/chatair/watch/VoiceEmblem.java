@@ -16,6 +16,7 @@ final class VoiceEmblem {
     private final Path face=new Path(),accent=new Path(),details=new Path();
     private final Shader finish,core,gloss;
     private final int ink;
+    private final EmberMechanism mechanism;
     private final Path motif=new Path(),line=new Path();
     private static final Path STAR=makeStar();
     private float opacity,touch;
@@ -23,6 +24,8 @@ final class VoiceEmblem {
         ThemePalette palette=ThemePalette.active;
         this.look=look;this.style=style;theme=palette.id;ink=palette.accent;
         p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);
+        mechanism=theme==ThemePalette.EMBER && (look>=2 || style==2)
+                ?new EmberMechanism(look>=2?ui.illustration.mechanism(ui):null):null;
         switch(theme){
             case ThemePalette.CURRENT:
                 finish=new SweepGradient(0,0,new int[]{0xff7691af,0xffe2f2ff,0xffffffff,0xff577595,
@@ -85,9 +88,6 @@ final class VoiceEmblem {
                 core.setLocalMatrix(map);
                 gloss=new RadialGradient(0,0,104,new int[]{0x75ff7e21,0x92ff5214,0x38ff6900,0x00ff4e08},
                         new float[]{0,.46f,.72f,1},Shader.TileMode.CLAMP);
-                motif.moveTo(0,-60);
-                motif.cubicTo(-39,-65,-43,-99,-8,-95);
-                motif.cubicTo(12,-92,4,-71,-9,-78);
                 // Rays in two machined layers, rotating around the same axis.
                 for(int i=0;i<24;i++){
                     float a=i*PI/12;
@@ -135,7 +135,7 @@ final class VoiceEmblem {
             case ThemePalette.CURRENT:silver(c,f,open,1-reveal);break;
             case ThemePalette.PORCELAIN:petals(c,f,open,1-reveal);break;
             case ThemePalette.ULTRAVIOLET:transmitter(c,f,open,1-reveal);break;
-            default:orrery(c,f,open,1-reveal);
+            default:orrery(c,f,open,1-reveal,expansion);
         }
         c.restoreToCount(save);
     }
@@ -438,9 +438,9 @@ final class VoiceEmblem {
         }
     }
 
-    private void orrery(Canvas c,OrbFlow f,float open,float fold){
+    private void orrery(Canvas c,OrbFlow f,float open,float fold,float progress){
         float t=f.phase,a=f.answer,level=f.energy,wait=1-open,burst=4*wait*open;
-        float mesh=style==1?burst:0,heat=style==2?burst:0;
+        float mesh=style==1?burst:0;
         float user=f.input*open,think=f.thinking*open;
         float hit=f.onset()*(user+a)+touch;
         // A gear advances one tooth with a short drive and a longer dwell.
@@ -448,60 +448,39 @@ final class VoiceEmblem {
         float tooth=(f.tide*2.12f)%1;
         float tick=think*8*(smooth(tooth,.02f,.42f)-tooth);
         c.drawCircle(0,0,104,paint(0,gloss,0,145+Math.round(66*level+39*a)));
-        c.save();c.rotate(t*12-90*fold+68*mesh+tick+user*6-a*8);
-        float reach=1+.039f*f.swell-.12f*wait-.075f*think;
-        if(look==1 || look==2)reach-=.18f*open;
-        c.scale(reach,reach);
-        c.drawPath(face,paint(0,finish,0,254));
-        c.drawPath(accent,fill(0xff4b1a08,104));
-        c.rotate(7.5f-24*t-150*mesh-2*tick);
-        c.drawPath(details,paint(0,finish,3.8f+3*wait+1.7f*a,218));
-        if(hit>.02f)c.drawPath(details,stroke(0xffffefb2,2.8f,Math.min(250,216*hit)));
-        c.restore();
-        if(wait>0 || look==1){
-            float metal=look==1?1:wait;
-            c.save();c.rotate(-t*17+87*mesh);
-            c.drawCircle(0,0,86,stroke(0xff391a0b,10,243*metal));
-            c.drawCircle(0,0,86,paint(0,finish,6,(int)(252*metal)));
-            for(int i=0;i<24;i++){
-                c.rotate(15);
-                c.drawLine(0,-88,0,-94,paint(0,finish,5,(int)(244*metal)));
-                if(i%4==0)c.drawCircle(0,-86,2.6f,fill(0xffffedab,244*metal));
-            }
-            if(look==1){
-                // Crescent eclipsing the counter-rotating calendar.
-                arc(c,73,124,115,stroke(0xff341809,16,255));
-                arc(c,73,130,103,paint(0,finish,11,250));
-                star(c,72,0,11,0xffffe5a1,255);
-                c.drawCircle(-68,0,7,fill(0xff2e140a,255));
-                c.drawCircle(-68,0,5,fill(0xffff9b30,255));
-            }
+        if(look>=2){
+            mechanism.surround(c,look,f,open,fold,mesh,hit,opacity);
+        }else{
+            c.save();c.rotate(t*12-90*fold+68*mesh+tick+user*6-a*8);
+            float reach=1+.039f*f.swell-.12f*wait-.075f*think;
+            if(look==1)reach-=.18f*open;
+            c.scale(reach,reach);
+            c.drawPath(face,paint(0,finish,0,254));
+            c.drawPath(accent,fill(0xff4b1a08,104));
+            c.rotate(7.5f-24*t-150*mesh-2*tick);
+            c.drawPath(details,paint(0,finish,3.8f+3*wait+1.7f*a,218));
+            if(hit>.02f)c.drawPath(details,stroke(0xffffefb2,2.8f,Math.min(250,216*hit)));
             c.restore();
-        }
-        if(look==2){
-            for(int i=0;i<6;i++){
-                c.save();c.rotate(i*60+t*6+6*sin(i*2+t)+think*9-a*7);
-                float length=.93f+.06f*sin(t*2+i)+.07f*f.swell-.09f*think+.04f*a*level;
-                c.scale(1,length);
-                c.drawPath(motif,stroke(0xff2c1309,15,255));
-                c.drawPath(motif,paint(0,finish,10,255));
-                c.drawPath(motif,stroke(0xff823709,4,235));
-                c.drawCircle(-9,-78,3,fill(0xffffdb82,248));
+            if(wait>0 || look==1){
+                float metal=look==1?1:wait;
+                c.save();c.rotate(-t*17+87*mesh);
+                c.drawCircle(0,0,86,stroke(0xff391a0b,10,243*metal));
+                c.drawCircle(0,0,86,paint(0,finish,6,(int)(252*metal)));
+                for(int i=0;i<24;i++){
+                    c.rotate(15);
+                    c.drawLine(0,-88,0,-94,paint(0,finish,5,(int)(244*metal)));
+                    if(i%4==0)c.drawCircle(0,-86,2.6f,fill(0xffffedab,244*metal));
+                }
+                if(look==1){
+                    // Crescent eclipsing the counter-rotating calendar.
+                    arc(c,73,124,115,stroke(0xff341809,16,255));
+                    arc(c,73,130,103,paint(0,finish,11,250));
+                    star(c,72,0,11,0xffffe5a1,255);
+                    c.drawCircle(-68,0,7,fill(0xff2e140a,255));
+                    c.drawCircle(-68,0,5,fill(0xffff9b30,255));
+                }
                 c.restore();
             }
-        }
-        if(look==3 || heat>0){
-            float fire=look==3?1:heat;
-            c.save();c.rotate(t*16);
-            for(int i=0;i<16;i++){
-                c.rotate(22.5f);
-                float l=81+12*sin(3*t+i*4)+level*9+4*a*f.swell-8*think;
-                line.rewind();line.moveTo(-9,-55);
-                line.quadTo(-18,-77,9,-l);line.quadTo(0,-74,9,-56);line.close();
-                c.drawPath(line,fill(0xffed520e,237*fire));
-                c.drawLine(-2,-62,1,-.86f*l,stroke(0xffffdf72,3.7f,255*fire));
-            }
-            c.restore();
         }
         c.drawCircle(0,0,58,paint(0,finish,4,245));
         float dial=3-128*mesh-tick*2+12*user-16*a+5*hit;
@@ -530,7 +509,7 @@ final class VoiceEmblem {
         float dx=gaze*.4f;
         c.drawOval(dx-17,-18,dx-5,-10,fill(0xfffff7d8,198));
         c.drawCircle(dx-4,-16,2.1f,fill(0xfffff7d8,255));
-        if(wait>0 || think>.02f || touch>.01f){
+        if((wait>0 && style!=2) || think>.02f || touch>.01f){
             // Copper shutters slide over the textured iris without squashing it.
             float lift=style==1?smooth(open,.21f,.93f):style==2?open*open:open;
             float slit=17+2*sin(t*2.4f);
@@ -549,8 +528,8 @@ final class VoiceEmblem {
                 c.drawCircle(0,-gap-8,3,fill(0xffffb04d,243));
             }
             c.restore();
-            if(heat>0)c.drawOval(-52,-4*heat,52,4*heat,fill(0xffffefa2,232*heat));
         }
+        if(style==2 && progress<1)mechanism.ignite(c,progress,t,opacity);
     }
 
     /** Dedicated high-contrast marks for the space above the volume panel. */

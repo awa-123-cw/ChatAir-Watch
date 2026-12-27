@@ -8,6 +8,7 @@ import android.view.View;
 final class HomeArt {
     private final Bitmap plate;
     final Bitmap iris;
+    private Bitmap mechanism;
     Bitmap callPlate;
     private View pendingCall;
     final Shader ink;
@@ -23,6 +24,12 @@ final class HomeArt {
         iris=radio?null:BitmapFactory.decodeResource(ui.getResources(),R.drawable.ember_iris);
         ink=radio?new BitmapShader(BitmapFactory.decodeResource(ui.getResources(),
                 R.drawable.radio_ink),Shader.TileMode.REPEAT,Shader.TileMode.REPEAT):null;
+    }
+
+    // One atlas shared by the picker thumbnails, replay and live call.
+    Bitmap mechanism(WatchUi ui){
+        if(mechanism==null)mechanism=BitmapFactory.decodeResource(ui.getResources(),R.drawable.ember_mechanism);
+        return mechanism;
     }
 
     // Load only on first use. A quick hang-up/reopen shares the same decode.

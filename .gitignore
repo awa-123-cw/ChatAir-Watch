@@ -14,6 +14,7 @@ __pycache__/
 *.aab
 *.apks
 *.idsig
+/dist/v1.0/
 .env
 .env.*
 keystore.properties

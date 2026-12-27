@@ -25,10 +25,10 @@ final class CallDesign {
                 new int[]{550,490,620},.87f),
         new CallDesign(ThemePalette.EMBER,
                 new String[]{"燃瞳","星蚀","触涌","熔息"},
-                new String[]{"瞳孔随声收放","星盘与月牙逆转","铜须围绕眼眶卷曲","熔焰沿眼眶升腾"},
+                new String[]{"瞳孔随声收放","星盘与月牙逆转","铜爪随声探出回卷","炉甲随声开合透火"},
                 new String[]{"睁瞳","咬合","熔启"},
-                new String[]{"铜质眼睑缓缓开启","齿轮对转锁定","熔金沿缝隙点亮"},
-                new int[]{940,850,1030},.91f)
+                new String[]{"铜质眼睑缓缓开启","齿轮对转锁定","熔金引燃八瓣铜闸"},
+                new int[]{940,850,1080},.91f)
     };
     final int theme;
     final String[] looks,lookNotes,entries,entryNotes;

@@ -1,6 +1,6 @@
 ChatAir Watch
 https://github.com/flyun/chatAir
-Based on ChatAir, distributed under GNU GPL v3. Source and license accompany this preview.
+Based on ChatAir, distributed under GNU GPL v3. Source and license accompany this release.
 OkHttp 3.14.9 and Okio 1.17.2
 Copyright Square, Inc.
 Gson 2.13.2

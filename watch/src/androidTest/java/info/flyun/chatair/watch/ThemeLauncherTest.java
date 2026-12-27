@@ -40,12 +40,14 @@ final class ThemeLauncherTest {
             app.getPackageManager().setComponentEnabledSetting(
                     ComponentName.createRelative(app, ".LauncherRadio"),
                     PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
-            activity = launch(runner);
+            activity = launchFromIcon(runner,app);
             awaitEntry(app, ThemePalette.PORCELAIN);
             click(runner, activity, "设置");
             for (int id : new int[]{2, 3, 0, 1}) {
                 select(runner, activity, id);
                 awaitEntry(app, id);
+                runner.waitForIdleSync();
+                check(!activity.isFinishing() && !activity.isDestroyed(), "icon switch closed settings");
             }
             // Do not wait for package manager calls between these selections.
             for (int id : new int[]{2, 0, 1, 3}) select(runner, activity, id);
@@ -70,6 +72,21 @@ final class ThemeLauncherTest {
             awaitEntry(app, ThemePalette.get(original).id);
         }
         results.putString("stream", "\nPASS launcher aliases, four theme icons, upgrade, rapid switches and relaunch");
+    }
+
+    private static MainActivity launchFromIcon(Instrumentation runner, Context app) {
+        Instrumentation.ActivityMonitor monitor=runner.addMonitor(MainActivity.class.getName(),null,false);
+        try {
+            app.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setComponent(ComponentName.createRelative(app, ".LauncherSnow"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            MainActivity ui=(MainActivity)runner.waitForMonitorWithTimeout(monitor,5000);
+            check(ui!=null,"no main screen after tapping the theme icon");
+            runner.runOnMainSync(ui.motion::finish);
+            return ui;
+        } finally {
+            runner.removeMonitor(monitor);
+        }
     }
 
     private static MainActivity launch(Instrumentation runner) {
@@ -116,7 +133,7 @@ final class ThemeLauncherTest {
             list = pm.queryIntentActivities(query, 0);
             if (list.size() == 1 && expected.equals(list.get(0).activityInfo.name)) {
                 ActivityInfo alias = list.get(0).activityInfo;
-                check(alias.exported && MainActivity.class.getName().equals(alias.targetActivity),
+                check(alias.exported && LauncherEntry.class.getName().equals(alias.targetActivity),
                         "invalid alias target " + expected);
                 check(alias.icon == ICONS[theme] && alias.loadIcon(pm) != null,
                         "wrong icon for " + expected);

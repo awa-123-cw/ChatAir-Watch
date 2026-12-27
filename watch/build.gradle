@@ -12,8 +12,8 @@ android {
         applicationId 'info.flyun.chatair.watch'
         minSdk 23
         targetSdk rootProject.ext.androidTargetSdk
-        versionCode 13
-        versionName '1.11.0-dev'
+        versionCode 14
+        versionName '1.0'
         testInstrumentationRunner 'info.flyun.chatair.watch.CrownDeviceTest'
     }
     buildFeatures { buildConfig true }
@@ -34,6 +34,7 @@ android {
             initWith release
             signingConfig signingConfigs.debug
             debuggable false
+            if (project.hasProperty('qaSuffix')) applicationIdSuffix project.property('qaSuffix')
         }
     }
 }

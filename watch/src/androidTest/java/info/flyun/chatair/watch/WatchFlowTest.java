@@ -56,6 +56,9 @@ final class WatchFlowTest {
             if("callDesign".equals(flow)){callDesignFlow();return;}
             if("contextPin".equals(flow)){contextPinFlow();return;}
             if("orbQA".equals(flow)){results.putString("stream",new OrbConnectionTest(runner,activity).run());return;}
+            if("emberQA".equals(flow) || "emberFrames".equals(flow)){
+                results.putString("stream",new EmberFrames(runner,activity).run("emberFrames".equals(flow)));return;
+            }
             if("corners".equals(flow)){ cornerFlow();return; }
             if("lens".equals(flow)){ lensFlow();return; }
             if("orbitFrames".equals(flow)){

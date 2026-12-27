@@ -1,10 +1,28 @@
-# ChatAir Watch
+# ChatAir Watch 1.0
+
+![ChatAir Watch 1.0，抬腕，和 AI 聊聊](docs/images/chatair-1.0.jpg)
+
+[下载 Android APK](https://github.com/awa-123-cw/ChatAir-Watch/releases/download/v1.0/ChatAir-Watch-1.0.apk) · [26 秒宣传片](https://github.com/awa-123-cw/ChatAir-Watch/releases/download/v1.0/ChatAir-Watch-1.0.mp4) · [全部安装包与宣传素材](https://github.com/awa-123-cw/ChatAir-Watch/releases/tag/v1.0) · [使用与测试手册](README_CN.md)
 
 面向 OPPO Watch 3 Pro 的独立 Android AI 助手。轻点首页波形就能开始语音对话，也可以用表冠翻看历史，边读边打字追问。无需安装手机端 ChatAir。
 
-**开发预览版 1.11.0-dev** · [使用与测试手册](README_CN.md) · [从源码构建](#从源码构建)
+## 熔金余烬
 
-**四主题更新** · [1.0 构建与验证记录](docs/ChatAir-Watch-theme-ink.md) · [字体前后对照](docs/ChatAir-Watch-theme-type.png) · [11 秒动效演示](dist/ChatAir-Watch-theme-ink.mp4)
+在「设置 → 视觉主题」选择熔金余烬，再进入「通话动效」。点选「触涌」或「熔息」，搭配「熔启」，轻点上方画面即可离线重播。
+
+| 选项 | 表盘上的变化 |
+| --- | --- |
+| 触涌 | 长短交错的铜爪沿关节探出，思考时向眼眶后方回卷，回答时依次伸展。 |
+| 熔息 | 八块炉甲随声音强弱开合，露出转动的熔金槽。 |
+| 熔启 | 接通时，八瓣铜闸收拢，沿接缝逐片引燃，再旋开露出金瞳。可搭配任意一种熔金余烬样式。 |
+
+![四款通话主题的模拟器画面与表壳示意](docs/images/chatair-1.0-themes.jpg)
+
+宣传素材采用原创三维表壳和 Android 模拟器画面。通话示例使用本地模拟服务，特写来自应用的离线动效预览，部分镜头放慢以展示细节。视频音效仅用于宣传片。
+
+## 四款主题与实时通话
+
+[字体与出字说明](docs/ChatAir-Watch-theme-ink.md) · [字体前后对照](docs/ChatAir-Watch-theme-type.png) · [11 秒动效演示](dist/ChatAir-Watch-theme-ink.mp4)
 
 在「设置 → 视觉主题」一起预览桌面图标、标题字和正文字。切换到曜黑或初雪后，列表会在标题下方逐渐虚化。「设置 → 回答节奏」可离线查看当前主题的回复出字效果。前台实时通话从拨号开始保持亮屏，挂断后恢复原有息屏策略。
 
@@ -14,18 +32,18 @@
 
 ## 先在手表上试试
 
-1. **安装预览版。** 需要 Android 6.0（API 23）或更高版本，系统需允许安装第三方 APK。可通过设备支持的安装方式侧载，或开启并授权 ADB 调试后执行下方命令。
+1. **安装 1.0。** 需要 Android 6.0（API 23）或更高版本，系统需允许安装第三方 APK。可通过设备支持的安装方式侧载，或开启并授权 ADB 调试后执行下方命令。
 2. **先试离线功能。** 打开「设置 → 表冠设置 → 表冠测试」检查旋转事件。在「工具箱 → 公式样例」查看公式和化学反应式。通话光球可在「设置 → 通话动效」中离线预览。
 3. **接入自己的服务。** 在「设置 → 服务与模型」填写地址和密钥，点「检测可用模型」后选择聊天模型。听写、通话和生图在「设置 → 语音与生图」中分别配置，按需开通即可。
 
-按[源码构建步骤](#从源码构建)生成预览包后，在项目根目录执行以下命令。将 `SERIAL` 换成第一条命令列出的设备序列号。
+从发布页下载后，在文件所在目录执行以下命令。将 `SERIAL` 换成第一条命令列出的设备序列号。
 
 ```sh
 adb devices
-adb -s SERIAL install -r watch/build/outputs/apk/preview/watch-preview.apk
+adb -s SERIAL install -r ChatAir-Watch-1.0.apk
 ```
 
-预览包使用 Android 调试证书签名，应用调试已关闭。使用带 `.codexfresh` 后缀的 1.0 基线时，请按[对应的构建说明](docs/ChatAir-Watch-theme-ink.md#构建与安装)生成同包名 APK。覆盖安装需要沿用原签名，卸载会清除手表上的会话和配置。
+常规版包名为 `info.flyun.chatair.watch`，使用独立发布证书。旧版包名为 `info.flyun.chatair.watch.codexfresh` 时，请改用[同包名兼容包](https://github.com/awa-123-cw/ChatAir-Watch/releases/download/v1.0/ChatAir-Watch-1.0-codexfresh.apk)，它沿用该系列的原调试证书。两包都关闭了应用调试，版本代码均为 14。覆盖安装需要相同的包名和签名。不同包名的数据相互独立，卸载会清除原有会话和配置。
 
 ## 戴在手腕上怎么用
 
@@ -48,7 +66,7 @@ adb -s SERIAL install -r watch/build/outputs/apk/preview/watch-preview.apk
 
 应用不附带服务密钥。密钥通过 Android Keystore 加密保存在本机，文字会话使用本机应用私有存储。联网功能会将相应的消息、音频或绘图提示发送给你配置的服务商，费用和数据留存规则由服务商决定。实时通话字幕在挂断后不会写入文字会话。
 
-本版通过 153 项单元测试，并在 **Android 11 模拟器（378 × 496）** 上通过 27 组回归测试。尚未在实体 OPPO Watch 3 Pro 上验证表冠事件、外放响度、蓝牙切换、温升和续航。侧载、系统输入法和 WebView 可用性取决于固件。
+本版通过 153 项单元测试，并在 **Android 11 模拟器（378 × 496）** 上通过 28 组回归测试。尚未在实体 OPPO Watch 3 Pro 上验证表冠事件、外放响度、蓝牙切换、温升和续航。侧载、系统输入法和 WebView 可用性取决于固件。
 
 ## 从源码构建
 
