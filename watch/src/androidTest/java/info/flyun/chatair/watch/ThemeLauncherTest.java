@@ -42,10 +42,21 @@ final class ThemeLauncherTest {
                     PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
             activity = launchFromIcon(runner,app);
             awaitEntry(app, ThemePalette.PORCELAIN);
+            android.app.ActivityManager manager=app.getSystemService(android.app.ActivityManager.class);
+            boolean stable=false;
+            for(android.app.ActivityManager.AppTask task:manager.getAppTasks()){
+                android.app.ActivityManager.RecentTaskInfo info=task.getTaskInfo();
+                if (info.id==activity.getTaskId()) {
+                    stable=new ComponentName(app,MainActivity.class).equals(info.baseIntent.getComponent());
+                }
+            }
+            check(stable, "recents still points at a removable theme icon");
             click(runner, activity, "设置");
             for (int id : new int[]{2, 3, 0, 1}) {
                 select(runner, activity, id);
                 awaitEntry(app, id);
+                // Pre-33 package changes can be batched. Observe the resulting window after delivery.
+                if(id==ThemePalette.ULTRAVIOLET)SystemClock.sleep(1650);
                 runner.waitForIdleSync();
                 check(!activity.isFinishing() && !activity.isDestroyed(), "icon switch closed settings");
             }

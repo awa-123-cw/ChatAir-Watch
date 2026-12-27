@@ -14,6 +14,7 @@
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|uiMode"/>
 
         <activity android:name=".LauncherEntry" android:exported="false"
+            android:relinquishTaskIdentity="true"
             android:theme="@android:style/Theme.NoDisplay" android:noHistory="true" />
         <!-- Switching off a theme icon must never disable the active UI task. -->
         <activity-alias android:name="${applicationId}.LauncherObsidian"
